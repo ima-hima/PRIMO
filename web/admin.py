@@ -277,22 +277,16 @@ class CountryAdmin(admin.ModelAdmin):
     list_display = [
         "id",
         "country_name",
-        "abbr",
         "comments",
     ]
     fields = [
         "country_name",
-        "abbr",
         "comments",
     ]
-    list_filter = (
-        ("country_name", DropdownFilter),
-        ("abbr", DropdownFilter),
-    )
+    list_filter = (("country_name", DropdownFilter),)
     search_fields = [
         "id",
         "country_name",
-        "abbr",
     ]
     list_editable = [
         "comments",

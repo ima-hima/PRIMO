@@ -1,0 +1,14 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<p>Upload a country CSV to add or update countries in the database.</p>
+<p>Expected columns: <code>uniqueid, country name, Comments</code></p>
+<p>All columns are used; <code>uniqueid</code> maps to <code>id</code>, <code>country name</code> maps to <code>country_name</code>, and <code>Comments</code> maps to <code>comments</code>.</p>
+{% if message %}
+<p class="{{ message_class }}">{{ message }}</p>
+{% endif %}
+<form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <input type="file" name="csv_file" id="csv_file" accept=".csv" />
+    <input type="submit" value="Upload and process" />
+</form>
+{% endblock %}

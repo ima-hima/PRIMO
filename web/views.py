@@ -265,6 +265,46 @@ def download_success(request: HttpRequest) -> HttpResponse:
 BACKUP_TABLES = {"specimen", "session", "data_scalar", "locality", "country"}
 UPLOAD_TABLES = {"session", "data_scalar"}
 
+# {restored_table: [(referencing_table, fk_col, id_col)]}
+_RESTORE_FK_CHECKS: dict[str, list[tuple[str, str, str]]] = {
+    "locality": [
+        ("institute", "locality_id", "id"),
+        ("specimen", "locality_id", "id"),
+    ],
+    "specimen": [("session", "specimen_id", "id")],
+    "country": [("locality", "country_id", "id")],
+    "session": [
+        ("data_scalar", "session_id", "id"),
+        ("data_3d", "session_id", "id"),
+    ],
+    "data_scalar": [],
+}
+
+
+def _check_orphans_after_restore(table: str) -> list[str]:
+    """Return warning strings for any FK violations referencing the restored table."""
+    warnings: list[str] = []
+    checks = _RESTORE_FK_CHECKS.get(table, [])
+    with connection.cursor() as cursor:
+        for ref_table, fk_col, id_col in checks:
+            cursor.execute(
+                f"SELECT `{ref_table}`.id, `{ref_table}`.`{fk_col}` "
+                f"FROM `{ref_table}` "
+                f"LEFT JOIN `{table}` "
+                f"ON `{ref_table}`.`{fk_col}` = `{table}`.`{id_col}` "
+                f"WHERE `{ref_table}`.`{fk_col}` IS NOT NULL "
+                f"AND `{table}`.`{id_col}` IS NULL"
+            )
+            rows = cursor.fetchall()
+            if rows:
+                ids = ", ".join(str(r[0]) for r in rows[:20])
+                suffix = " (first 20)" if len(rows) > 20 else ""
+                warnings.append(
+                    f"{len(rows)} row(s) in {ref_table} reference"
+                    f" missing {table} IDs{suffix}: {ids}"
+                )
+    return warnings
+
 
 def _get_backups() -> dict[str, list[tuple[str, str]]]:
     """Return {base_table: [(backup_name, label), ...]} sorted newest-first."""
@@ -367,9 +407,19 @@ def restore_table(request: HttpRequest) -> HttpResponse:
             table = m.group(1)
             try:
                 with connection.cursor() as cursor:
+                    cursor.execute("SET FOREIGN_KEY_CHECKS=0")
                     cursor.execute(f"DROP TABLE `{table}`")
                     cursor.execute(f"RENAME TABLE `{backup_name}` TO `{table}`")
-                message = f"Restored {backup_name} to {table}"
+                    cursor.execute("SET FOREIGN_KEY_CHECKS=1")
+                orphan_warnings = _check_orphans_after_restore(table)
+                if orphan_warnings:
+                    message = (
+                        f"Restored {backup_name} to {table},"
+                        " but found orphaned references:\n" + "\n".join(orphan_warnings)
+                    )
+                    message_class = "errornote"
+                else:
+                    message = f"Restored {backup_name} to {table}"
             except Exception as e:
                 message = f"Restore failed: {e}"
                 message_class = "errornote"
@@ -1058,8 +1108,22 @@ def _preview_locality_counts(csv_path: str) -> dict[str, int]:
                 db = dict(zip(cols, db_row))
                 csv = csv_by_id[str(db["id"])]
                 for col in compare_cols:
-                    db_val = "" if db[col] is None else str(db[col]).strip()
-                    csv_val = (csv.get(col) or "").strip()
+                    db_raw = db[col]
+                    csv_raw = (csv.get(col) or "").strip()
+                    db_val: Any
+                    csv_val: Any
+                    if col in ("latitude", "longitude"):
+                        try:
+                            db_val = (
+                                round(float(db_raw), 3) if db_raw is not None else None
+                            )
+                            csv_val = round(float(csv_raw), 3) if csv_raw else None
+                        except (ValueError, TypeError):
+                            db_val = db_raw
+                            csv_val = csv_raw or None
+                    else:
+                        db_val = "" if db_raw is None else str(db_raw).strip()
+                        csv_val = csv_raw
                     if db_val != csv_val:
                         updates += 1
                         break
@@ -1162,26 +1226,32 @@ def upload_locality_csv(request: HttpRequest) -> HttpResponse:
                         remove(tmp_path)
                     except OSError:
                         pass
-                    _jobs[job_id] = {
-                        "done": True,
-                        "success": False,
-                        "errors": validation_errors[:_MAX_ERRORS],
-                        "truncated": len(validation_errors) > _MAX_ERRORS,
-                        "total_errors": len(validation_errors),
-                        "filename": filename,
-                        "kind": "locality",
-                    }
+                    _write_job(
+                        job_id,
+                        {
+                            "done": True,
+                            "success": False,
+                            "errors": validation_errors[:_MAX_ERRORS],
+                            "truncated": len(validation_errors) > _MAX_ERRORS,
+                            "total_errors": len(validation_errors),
+                            "filename": filename,
+                            "kind": "locality",
+                        },
+                    )
                 else:
                     preview = _preview_locality_counts(tmp_path)
-                    _jobs[job_id] = {
-                        "done": True,
-                        "success": True,
-                        "errors": [],
-                        "preview": preview,
-                        "locality_path": tmp_path,
-                        "filename": filename,
-                        "kind": "locality",
-                    }
+                    _write_job(
+                        job_id,
+                        {
+                            "done": True,
+                            "success": True,
+                            "errors": [],
+                            "preview": preview,
+                            "locality_path": tmp_path,
+                            "filename": filename,
+                            "kind": "locality",
+                        },
+                    )
                 return redirect(f"/admin/upload/status/{job_id}/")
             except Exception as e:
                 message = f"Upload failed: {e}"
@@ -1349,26 +1419,32 @@ def upload_country_csv(request: HttpRequest) -> HttpResponse:
                         remove(tmp_path)
                     except OSError:
                         pass
-                    _jobs[job_id] = {
-                        "done": True,
-                        "success": False,
-                        "errors": validation_errors[:_MAX_ERRORS],
-                        "truncated": len(validation_errors) > _MAX_ERRORS,
-                        "total_errors": len(validation_errors),
-                        "filename": filename,
-                        "kind": "country",
-                    }
+                    _write_job(
+                        job_id,
+                        {
+                            "done": True,
+                            "success": False,
+                            "errors": validation_errors[:_MAX_ERRORS],
+                            "truncated": len(validation_errors) > _MAX_ERRORS,
+                            "total_errors": len(validation_errors),
+                            "filename": filename,
+                            "kind": "country",
+                        },
+                    )
                 else:
                     preview = _preview_country_counts(tmp_path)
-                    _jobs[job_id] = {
-                        "done": True,
-                        "success": True,
-                        "errors": [],
-                        "preview": preview,
-                        "country_path": tmp_path,
-                        "filename": filename,
-                        "kind": "country",
-                    }
+                    _write_job(
+                        job_id,
+                        {
+                            "done": True,
+                            "success": True,
+                            "errors": [],
+                            "preview": preview,
+                            "country_path": tmp_path,
+                            "filename": filename,
+                            "kind": "country",
+                        },
+                    )
                 return redirect(f"/admin/upload/status/{job_id}/")
             except Exception as e:
                 message = f"Upload failed: {e}"
@@ -1440,7 +1516,13 @@ def upload_status(request: HttpRequest, job_id: str) -> HttpResponse:
     if request.method == "POST":
         action = request.POST.get("action")
         if action == "cancel":
-            for key in ("sess_path", "scalar_path", "specimen_path", "locality_path", "country_path"):
+            for key in (
+                "sess_path",
+                "scalar_path",
+                "specimen_path",
+                "locality_path",
+                "country_path",
+            ):
                 p = job.get(key)
                 if p:
                     try:
@@ -1453,7 +1535,14 @@ def upload_status(request: HttpRequest, job_id: str) -> HttpResponse:
                 pass
             kind = job.get("kind", "teeth")
             has_pending = any(
-                job.get(k) for k in ("sess_path", "scalar_path", "specimen_path", "locality_path", "country_path")
+                job.get(k)
+                for k in (
+                    "sess_path",
+                    "scalar_path",
+                    "specimen_path",
+                    "locality_path",
+                    "country_path",
+                )
             )
             if has_pending:
                 if kind == "specimen":
