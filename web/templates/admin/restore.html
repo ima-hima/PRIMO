@@ -21,30 +21,35 @@
     </form>
 </div>
 {% else %}
-<table>
+<style>
+    #backups td, #backups th { vertical-align: middle; }
+    #backups select { width: 16em; }
+    #backups input[type="submit"] { width: 7em; }
+</style>
+<table id="backups">
     <thead>
-        <tr><th>Table</th><th>Backup</th><th></th></tr>
+        <tr><th>Table</th><th>Backup</th><th></th><th></th></tr>
     </thead>
     <tbody>
     {% for table, backup_list in backups.items %}
     <tr>
         <td>{{ table }}</td>
+        {% if backup_list %}
         <td>
-            {% if backup_list %}
-            <form id="actions-{{ table }}" method="post">
-                {% csrf_token %}
-                <select name="backup">
-                    {% for name, label in backup_list %}
-                    <option value="{{ name }}">{{ label }}</option>
-                    {% endfor %}
-                </select>
-                <input type="submit" value="Restore" formaction="{% url 'restore_table' %}" />
-                <input type="submit" value="Delete" formaction="{% url 'delete_backup' %}" />
-            </form>
-            {% else %}
-            <em>No backups</em>
-            {% endif %}
+            <form id="actions-{{ table }}" method="post">{% csrf_token %}</form>
+            <select name="backup" form="actions-{{ table }}">
+                {% for name, label in backup_list %}
+                <option value="{{ name }}">{{ label }}</option>
+                {% endfor %}
+            </select>
         </td>
+        <td><input type="submit" value="Restore" form="actions-{{ table }}" formaction="{% url 'restore_table' %}" /></td>
+        <td><input type="submit" value="Delete" form="actions-{{ table }}" formaction="{% url 'delete_backup' %}" /></td>
+        {% else %}
+        <td><em>No backups</em></td>
+        <td></td>
+        <td></td>
+        {% endif %}
     </tr>
     {% endfor %}
     </tbody>
