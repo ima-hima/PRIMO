@@ -297,8 +297,9 @@ def _check_orphans_after_restore(table: str) -> list[str]:
             )
             rows = cursor.fetchall()
             if rows:
-                ids = ", ".join(str(r[0]) for r in rows[:20])
-                suffix = " (first 20)" if len(rows) > 20 else ""
+                missing = sorted({r[1] for r in rows})
+                ids = ", ".join(str(i) for i in missing[:20])
+                suffix = " (first 20)" if len(missing) > 20 else ""
                 warnings.append(
                     f"{len(rows)} row(s) in {ref_table} reference"
                     f" missing {table} IDs{suffix}: {ids}"
@@ -407,8 +408,22 @@ def restore_table(request: HttpRequest) -> HttpResponse:
             table = m.group(1)
             try:
                 with connection.cursor() as cursor:
+                    # Old backups made with CREATE TABLE AS SELECT lack a PK.
+                    # It must exist before the rename: MySQL checks the parent
+                    # index of referencing FKs at rename time, even with
+                    # FOREIGN_KEY_CHECKS=0.
+                    cursor.execute(
+                        "SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS"
+                        " WHERE TABLE_SCHEMA = DATABASE()"
+                        f" AND TABLE_NAME = '{backup_name}'"
+                        " AND CONSTRAINT_TYPE = 'PRIMARY KEY'"
+                    )
+                    if cursor.fetchone()[0] == 0:
+                        cursor.execute(
+                            f"ALTER TABLE `{backup_name}` ADD PRIMARY KEY (id)"
+                        )
                     cursor.execute("SET FOREIGN_KEY_CHECKS=0")
-                    cursor.execute(f"DROP TABLE `{table}`")
+                    cursor.execute(f"DROP TABLE IF EXISTS `{table}`")
                     cursor.execute(f"RENAME TABLE `{backup_name}` TO `{table}`")
                     cursor.execute("SET FOREIGN_KEY_CHECKS=1")
                 orphan_warnings = _check_orphans_after_restore(table)
@@ -1713,8 +1728,10 @@ def backup_table(request: HttpRequest) -> HttpResponse:
             next_url = request.POST.get("next", "")
             try:
                 with connection.cursor() as cursor:
+                    # LIKE copies indexes (not foreign keys); AS SELECT copies neither.
+                    cursor.execute(f"CREATE TABLE `{backup_name}` LIKE `{table}`")
                     cursor.execute(
-                        f"CREATE TABLE `{backup_name}` AS SELECT * FROM `{table}`"
+                        f"INSERT INTO `{backup_name}` SELECT * FROM `{table}`"
                     )
                 if next_url and next_url.startswith("/"):
                     sep = "&" if "?" in next_url else "?"
