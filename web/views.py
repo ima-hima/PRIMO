@@ -1130,14 +1130,14 @@ def _preview_locality_counts(csv_path: str) -> dict[str, int]:
                     if col in ("latitude", "longitude"):
                         try:
                             db_val = (
-                                round(float(db_raw), 3) if db_raw is not None else None
+                                round(float(db_raw), 4) if db_raw is not None else None
                             )
-                            csv_val = round(float(csv_raw), 3) if csv_raw else None
+                            csv_val = round(float(csv_raw), 4) if csv_raw else None
                         except (ValueError, TypeError):
                             db_val = db_raw
                             csv_val = csv_raw or None
                     else:
-                        db_val = "" if db_raw is None else str(db_raw).strip()
+                        db_val = "" if db_raw is None else str(db_raw)
                         csv_val = csv_raw
                     if db_val != csv_val:
                         updates += 1
@@ -1182,16 +1182,19 @@ def _upsert_locality_data(csv_path: str) -> tuple[list[str], dict[str, int]]:
                             country_id = VALUES(country_id),
                             latitude = VALUES(latitude),
                             longitude = VALUES(longitude),
-                            comments = VALUES(comments)
+                            comments = IF(
+                                COALESCE(comments, '') = ''
+                                AND VALUES(comments) = '',
+                                comments, VALUES(comments))
                         """,
                         [
                             row_id,
-                            row.get("locality_name", ""),
+                            (row.get("locality_name") or "").strip(),
                             row.get("cont") or None,
                             row.get("countryID") or None,
                             row.get("latitude") or None,
                             row.get("longitud") or None,
-                            row.get("comments") or None,
+                            (row.get("comments") or "").strip(),
                         ],
                     )
                     rc = cursor.rowcount
@@ -1349,7 +1352,7 @@ def _preview_country_counts(csv_path: str) -> dict[str, int]:
                 db = dict(zip(cols, db_row))
                 csv = csv_by_id[str(db["id"])]
                 for col in compare_cols:
-                    db_val = "" if db[col] is None else str(db[col]).strip()
+                    db_val = "" if db[col] is None else str(db[col])
                     csv_val = (csv.get(col) or "").strip()
                     if db_val != csv_val:
                         updates += 1
@@ -1388,12 +1391,15 @@ def _upsert_country_data(csv_path: str) -> tuple[list[str], dict[str, int]]:
                         VALUES (%s, %s, %s)
                         ON DUPLICATE KEY UPDATE
                             country_name = VALUES(country_name),
-                            comments = VALUES(comments)
+                            comments = IF(
+                                COALESCE(comments, '') = ''
+                                AND VALUES(comments) = '',
+                                comments, VALUES(comments))
                         """,
                         [
                             row_id,
-                            row.get("country name", ""),
-                            row.get("Comments") or None,
+                            (row.get("country name") or "").strip(),
+                            (row.get("Comments") or "").strip(),
                         ],
                     )
                     rc = cursor.rowcount

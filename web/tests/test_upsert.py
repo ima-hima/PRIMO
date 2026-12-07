@@ -1,3 +1,4 @@
+import os
 import tempfile
 from contextlib import contextmanager
 from typing import Generator
@@ -8,8 +9,10 @@ from django.test import SimpleTestCase, TestCase
 from web.views import (  # type: ignore[attr-defined]
     _find_missing_specimens,
     _format_db_error,
+    _preview_country_counts,
     _preview_specimen_counts,
     _preview_teeth_counts,
+    _upsert_country_data,
     _upsert_specimen_data,
     _upsert_teeth_data,
 )
@@ -651,3 +654,25 @@ class FormatDbErrorTest(SimpleTestCase):
         row = {"id": "1"}  # institute_id not present
         msg = _format_db_error(self._fk_error("institute_id", "institute"), row)
         self.assertEqual(msg, "No institute with id ? exists.")
+
+
+class CountryPreviewMatchesUpsertTest(TestCase):
+    def test_counts_match_and_empty_comments_are_left_alone(self) -> None:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO country (id, country_name, comments) VALUES "
+                "(901, 'Same', ''), (902, 'Also same', NULL), (903, 'Old', '')"
+            )
+        with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False) as f:
+            f.write(
+                "uniqueid,country name,Comments\n"
+                "901,Same,\n902,Also same,\n903,New,\n904,Added,\n"
+            )
+        self.addCleanup(os.unlink, f.name)
+
+        preview = _preview_country_counts(f.name)
+        errors, counts = _upsert_country_data(f.name)
+
+        self.assertEqual(errors, [])
+        self.assertEqual(preview, {"countries_insert": 1, "countries_update": 1})
+        self.assertEqual(counts, {"countries_inserted": 1, "countries_updated": 1})
