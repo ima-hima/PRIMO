@@ -1,0 +1,14 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<p>Upload a locality CSV to add or update localities in the database.</p>
+<p>Expected columns: <code>id, locality_name, Loctype, cont, latitude, longitud, countryID, createby, createdt, updateby, updatedt</code></p>
+<p>Only <code>id</code>, <code>locality_name</code>, <code>cont</code>, <code>latitude</code>, <code>longitud</code>, and <code>countryID</code> are used; the rest are ignored.</p>
+{% if message %}
+<p class="{{ message_class }}">{{ message }}</p>
+{% endif %}
+<form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <input type="file" name="csv_file" id="csv_file" accept=".csv" />
+    <input type="submit" value="Upload and process" />
+</form>
+{% endblock %}
