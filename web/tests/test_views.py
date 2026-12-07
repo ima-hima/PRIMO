@@ -660,9 +660,10 @@ class BackupTableViewTest(TestCase):
             response = self.client.post(reverse("backup_table"), {"table": "specimen"})
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Backup created")
-        call_sql = mock_cursor.execute.call_args[0][0]
-        self.assertIn("specimen_", call_sql)
-        self.assertIn("CREATE TABLE", call_sql)
+        create_sql, insert_sql = [c[0][0] for c in mock_cursor.execute.call_args_list]
+        self.assertIn("CREATE TABLE `specimen_", create_sql)
+        self.assertIn("LIKE `specimen`", create_sql)
+        self.assertIn("INSERT INTO `specimen_", insert_sql)
 
     def test_post_unauthenticated_redirects(self) -> None:
         response = self.client.post(reverse("backup_table"), {"table": "specimen"})
