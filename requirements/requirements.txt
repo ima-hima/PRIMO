@@ -1,10 +1,10 @@
-certifi==2026.2.25
+certifi==2026.11.20
 cfgv==3.3.1
 charset-normalizer==3.1.0
 distlib==0.3.7
-Django==5.2.16
+Django==5.2.17
 django-csvimport==3.2
-filelock<4,>=3.24.2
+filelock>=4.3.0,<5
 gunicorn==23.0.0
 identify==2.5.22
 idna==3.15
