@@ -332,7 +332,7 @@ class Locality(models.Model):
         null=False,
     )
     continent = models.ForeignKey("Continent", default=7, on_delete=models.SET_DEFAULT)
-    country = models.ForeignKey("Country", default=900, on_delete=models.SET_DEFAULT)
+    country = models.ForeignKey("Country", default=89, on_delete=models.SET_DEFAULT)
     latitude = models.FloatField(blank=True, null=True)
     longitude = models.FloatField(blank=True, null=True)
     comments = models.TextField(blank=True, null=True)
