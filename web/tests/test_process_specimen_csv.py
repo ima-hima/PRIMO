@@ -70,7 +70,7 @@ class ProcessSpecimenCsvTest(SimpleTestCase):
                     mass="750",
                     loc="300",
                     sex="2",
-                    fossil="F",
+                    fossil="E",
                     captive="C",
                     typ="L",
                     comments="note",
@@ -88,7 +88,7 @@ class ProcessSpecimenCsvTest(SimpleTestCase):
         self.assertEqual(r["mass"], "750")
         self.assertEqual(r["locality_id"], "300")
         self.assertEqual(r["sex_id"], "2")
-        self.assertEqual(r["fossil_id"], "1")  # F → 1
+        self.assertEqual(r["fossil_id"], "2")  # E → 2
         self.assertEqual(r["captive_id"], "1")  # C → 1
         self.assertEqual(r["taxonomic_type_id"], "2")  # L → 2
         self.assertEqual(r["comments"], "note")
@@ -128,15 +128,35 @@ class ProcessSpecimenCsvTest(SimpleTestCase):
         self.assertEqual(rows[0]["fossil_id"], "2")
         self.assertEqual(errors, "")
 
-    def test_fossil_blank_maps_to_9(self) -> None:
+    def test_fossil_blank_maps_to_extant(self) -> None:
         rows, errors = _run(_make_csv(_blank_row(fossil="")))
-        self.assertEqual(rows[0]["fossil_id"], "9")
+        self.assertEqual(rows[0]["fossil_id"], "2")
         self.assertEqual(errors, "")
 
-    def test_fossil_invalid_writes_error_and_defaults_to_9(self) -> None:
-        rows, errors = _run(_make_csv(_blank_row(fossil="X")))
-        self.assertEqual(rows[0]["fossil_id"], "9")
+    def test_fossil_code_is_case_insensitive(self) -> None:
+        for code, expected in [("f", "1"), ("e", "2")]:
+            rows, errors = _run(_make_csv(_blank_row(fossil=code)))
+            self.assertEqual(rows[0]["fossil_id"], expected, f"fossil={code}")
+            self.assertEqual(errors, "")
+
+    def test_fossil_invalid_writes_error(self) -> None:
+        _, errors = _run(_make_csv(_blank_row(fossil="X")))
         self.assertIn("incorrect fossil type", errors)
+
+    def test_fossil_with_blank_captive_is_wild_caught_fossil(self) -> None:
+        rows, errors = _run(_make_csv(_blank_row(fossil="F", captive="")))
+        self.assertEqual(rows[0]["captive_id"], "4")
+        self.assertEqual(errors, "")
+
+    def test_fossil_marked_wild_caught_stays_wild_caught(self) -> None:
+        rows, errors = _run(_make_csv(_blank_row(fossil="F", captive="W")))
+        self.assertEqual(rows[0]["captive_id"], "2")
+        self.assertEqual(errors, "")
+
+    def test_fossil_marked_captive_writes_error(self) -> None:
+        for code in ["C", "P", "C?", "U"]:
+            _, errors = _run(_make_csv(_blank_row(fossil="F", captive=code)))
+            self.assertIn("is a fossil but has captive value", errors, code)
 
     def test_captive_letter_codes_mapped(self) -> None:
         for code, expected in [
