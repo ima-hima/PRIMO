@@ -1,0 +1,1885 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PRIMO · database schema</title>
+<style>
+  :root { --ink: #142033; --ink2: #4b5b70; --ink3: #7a8899; --rule: #c9d3da; --paper: #eef1f3; --panel: #fff;
+    --dir: #055f87; --fb: #055f87; --lk: #3f6f8f; --met: #b0661a; --sr: #2f7d5b; --sh: #8b3a8f; --ga: #055f87; --gb: #b0661a; --log: #b0661a; --ref: #5b6b7d; --rev: #7B4FC4; --hi: #e0457b;
+    --u: #7c3aed; --c: #0f766e; --a: #c2410c; --n: #7a8899; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font: 14px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif; background: var(--paper); color: var(--ink);
+    display: grid; grid-template-rows: auto 1fr; overflow: hidden; }
+  header { background: #055f87; color: #fff; padding: 12px 24px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 19px; }
+  header .hint { margin-left: auto; font-size: 12px; opacity: .85; }
+  .wrap { display: grid; grid-template-columns: 1fr 360px; min-height: 0; }
+  #stage { position: relative; overflow: hidden; background:
+      radial-gradient(circle, #cfd8de 1px, transparent 1px) 0 0 / 24px 24px, var(--paper); cursor: grab; touch-action: none; }
+  #stage.dragging { cursor: grabbing; }
+  #canvas { width: 100%; height: 100%; display: block; user-select: none; }
+  .tools { position: absolute; left: 16px; top: 16px; display: flex; flex-direction: column; gap: 6px; z-index: 2; }
+  .tools button { width: 38px; height: 38px; font: 700 18px/1 inherit; border: 1px solid var(--rule); background: var(--panel);
+    color: var(--ink); border-radius: 8px; cursor: pointer; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .tools button:hover { border-color: var(--dir); }
+  .tools .zoom { font-size: 11px; text-align: center; color: var(--ink2); background: var(--panel); border-radius: 6px; padding: 2px 0; border: 1px solid var(--rule); }
+  #mini { position: absolute; right: 16px; bottom: 16px; width: 220px; height: 150px; background: rgba(255,255,255,.92);
+    border: 1px solid var(--rule); border-radius: 8px; z-index: 2; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.1); }
+  #mini rect.view { fill: rgba(5,95,135,.1); stroke: var(--dir); stroke-width: 6; }
+  aside { background: var(--panel); border-left: 1px solid var(--rule); overflow-y: auto; padding: 16px 18px 30px; }
+  aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink3); margin: 18px 0 8px; }
+  aside h2:first-child { margin-top: 0; }
+  #detail { background: #f4f7f9; border: 1px solid var(--rule); border-radius: 8px; padding: 10px 12px; min-height: 60px; }
+  #detail > b { display: block; margin-bottom: 4px; }
+  #detail p { margin: 0 0 6px; } #detail p:last-child { margin: 0; }
+  #detail h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink3); margin: 12px 0 6px; }
+  .muted { color: var(--ink3); }
+  .rel { display: block; width: 100%; text-align: left; font: inherit; background: none; border: 1px solid transparent;
+    border-radius: 8px; padding: 7px 9px; cursor: pointer; color: var(--ink); }
+  .rel:hover { background: #f4f7f9; border-color: var(--rule); }
+  .rel.on { background: #fde8ef; border-color: var(--hi); }
+  .rel code { font-size: 12px; color: var(--ink2); display: block; }
+  #rels.filtered .rel:not(.on) { display: none; }
+  #relHead small { font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--ink3); }
+  #relHead button { font: inherit; font-size: 11px; text-transform: none; letter-spacing: 0; border: 0; background: none; color: var(--dir); cursor: pointer; padding: 0; margin-left: 6px; }
+  .legend div { display: flex; align-items: center; gap: 8px; margin: 5px 0; font-size: 13px; }
+  .sw { width: 14px; height: 14px; border-radius: 3px; flex: none; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .pbtn { font: 600 13px inherit; border: 1px solid var(--dir); color: var(--dir); background: #fff; border-radius: 999px; padding: 4px 12px; cursor: pointer; margin: 4px 6px 0 0; }
+  .pbtn:hover { background: #e9f3f8; }
+  .pill { display: inline-block; font: 700 10.5px system-ui; border-radius: 999px; padding: 1px 8px; margin: 0 4px 6px 0; background: #eef1f3; color: var(--ink2); }
+  .pill.ao { background: #fff1d6; color: #9a5b00; }
+  .gb { display: inline-block; font: 700 9.5px system-ui; color: #fff; background: var(--rev); border-radius: 4px; padding: 1px 5px; margin-left: 6px; vertical-align: 1px; }
+  ul.rules { list-style: none; padding: 0; margin: 0; }
+  ul.rules li { padding: 6px 8px; border-radius: 6px; border-left: 3px solid var(--rule); margin-bottom: 4px; background: #fff; font-size: 13px; cursor: default; }
+  ul.rules li:hover { background: #fff6d6; }
+  ul.rules li .k { font: 700 10px system-ui; letter-spacing: .04em; margin-right: 6px; }
+  li.UNIQUE { border-color: var(--u) !important; } li.UNIQUE .k { color: var(--u); }
+  li.CHECK { border-color: var(--c) !important; } li.CHECK .k { color: var(--c); }
+  li.API { border-color: var(--a) !important; } li.API .k { color: var(--a); }
+  li.NOTE { border-color: var(--n) !important; } li.NOTE .k { color: var(--n); }
+  .vals { font-size: 13px; margin: 4px 0; }
+  .chip { display: inline-block; font: 11.5px ui-monospace, Menlo, monospace; background: #fff; border: 1px solid var(--rule); border-radius: 999px; padding: 0 8px; margin: 2px 3px 0 0; color: var(--ink2); }
+  /* Table-color key, always on the canvas (top right); click its title to fold it */
+  #key { position: absolute; top: 12px; right: 16px; max-width: 320px; background: rgba(255,255,255,.95); border: 1px solid var(--rule);
+    border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.08); padding: 8px 12px; font-size: 12.5px; z-index: 2; }
+  #key summary { font: 700 12px -apple-system, system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--ink2); cursor: pointer; }
+  #key div { display: flex; gap: 8px; margin: 7px 0 0; line-height: 1.35; }
+  #key .sw { margin-top: 2px; }
+  #key code { font-size: 11px; color: var(--ink2); }
+  #key .kh { margin: 4px 0 0; font-size: 11.5px; color: var(--ink3); }
+  #key div[data-grp] { cursor: pointer; border-radius: 8px; padding: 4px 6px; margin: 3px -6px 0; border: 1px solid transparent; }
+  #key div[data-grp]:hover { background: #f4f7f9; }
+  #key div[data-grp].act { background: #fde8ef; border-color: var(--hi); }
+  /* diagram */
+  .grp { font: 700 12px -apple-system, system-ui, sans-serif; letter-spacing: .06em; fill: var(--ink3); text-transform: uppercase; }
+  .tbl rect.box { fill: #fff; stroke: var(--rule); stroke-width: 1.5; }
+  .tbl .hd { font: 700 15px -apple-system, "Segoe UI", system-ui, sans-serif; fill: #fff; }
+  .tbl .sub { font: 11px -apple-system, "Segoe UI", system-ui, sans-serif; fill: rgba(255,255,255,.85); }
+  .tbl .cn { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; fill: var(--ink); }
+  .tbl .ct { font: 11px -apple-system, "Segoe UI", system-ui, sans-serif; fill: var(--ink3); }
+  .tbl .ct .nl { font-style: italic; }
+  .tbl .ft { font: 11px -apple-system, "Segoe UI", system-ui, sans-serif; fill: var(--ink3); }
+  .tbl .row:hover rect.bg { fill: #eef5f9; }
+  .tbl .row.key rect.bg { fill: #fff6f9; }
+  .tbl .row.hl rect.bg { fill: #fde8ef; }
+  .tbl .row.hl .cn { fill: var(--hi); }
+  .tbl .row.rh rect.bg { fill: #fff1a8; }
+  .tbl .fk { font: 700 10px -apple-system, system-ui, sans-serif; fill: #1f7fa8; }
+  .tbl .pk { font: 700 10px -apple-system, system-ui, sans-serif; fill: #b88a00; }
+  .tbl .chip { font: 700 9px -apple-system, system-ui, sans-serif; fill: #fff; }
+  .tbl .tag rect { fill: rgba(255,255,255,.18); stroke: rgba(255,255,255,.5); }
+  .tbl .tag text { font: 600 11px -apple-system, system-ui, sans-serif; fill: #fff; }
+  .tbl { cursor: pointer; transition: opacity .2s; }
+  .tbl.on rect.box { stroke: var(--hi); stroke-width: 3; }
+  .edge path.line { fill: none; stroke: #6b7f93; stroke-width: 2; transition: stroke .2s, opacity .2s; }
+  .edge path.hit { fill: none; stroke: transparent; stroke-width: 16; cursor: pointer; }
+  .edge .mk { fill: none; stroke: #6b7f93; stroke-width: 2; }
+  .edge .mk.c { fill: #fff; }
+  .edge .lbl rect { fill: #fff; stroke: #c9d3da; }
+  .edge .lbl text { font: 600 11px -apple-system, system-ui, sans-serif; fill: var(--ink2); }
+  .edge { transition: opacity .2s; cursor: pointer; }
+  .edge.on path.line, .edge.on .mk { stroke: var(--hi); stroke-width: 3; }
+  .edge.on .lbl rect { stroke: var(--hi); }
+  .edge.on .lbl text { fill: var(--hi); }
+  svg.focus .tbl:not(.on), svg.focus .edge:not(.on) { opacity: .18; }
+
+  details.doc { background: #f4f7f9; border: 1px solid var(--rule); border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; }
+  details.doc > summary { font: 700 12px -apple-system, system-ui, sans-serif; letter-spacing: .05em; text-transform: uppercase; color: var(--ink2); cursor: pointer; }
+  details.doc h4 { margin: 12px 0 4px; font-size: 13px; }
+  details.doc p { margin: 0 0 6px; }
+  details.doc table { border-collapse: collapse; width: 100%; font-size: 12.5px; margin: 4px 0 8px; }
+  details.doc th, details.doc td { border: 1px solid var(--rule); padding: 3px 6px; text-align: left; vertical-align: top; }
+  details.doc th { background: #e8eef2; }
+  details.doc dl { margin: 4px 0; } details.doc dt { font-weight: 600; margin-top: 8px; } details.doc dd { margin: 2px 0 0 0; }
+  details.doc ul, ul.plain { margin: 4px 0 8px; padding-left: 18px; } details.doc li, ul.plain li { margin: 3px 0; }
+  .ans { color: #0f5d3d; }
+  .pill.sh { background: #f3e6f4; color: #6d2a70; border-color: #d9b8db; }
+</style>
+</head>
+<body>
+<header>
+  <h1>PRIMO · database schema</h1>
+  <span style="font-size:12px;opacity:.85">22 tables in three groups</span>
+  <span class="hint">Drag to pan · scroll or pinch to zoom · click a table or line to follow it · Esc clears</span>
+</header>
+<div class="wrap">
+  <div id="stage">
+    <div class="tools">
+      <button id="zin" title="Zoom in (+)">+</button>
+      <button id="zout" title="Zoom out (−)">−</button>
+      <button id="fit" title="Fit everything (0)">⤢</button>
+      <div class="zoom" id="zlbl">100%</div>
+    </div>
+    <details id="key" open><summary>Legend</summary>
+      <p class="kh">Click a category to highlight its tables</p>
+      <div data-grp="ga"><span class="sw" style="background:var(--ga)"></span><span>Specimens<br><code></code></span></div>
+      <div data-grp="gb"><span class="sw" style="background:var(--gb)"></span><span>Measurements<br><code></code></span></div>
+      <div data-grp="sh"><span class="sw" style="background:var(--sh)"></span><span>Variables<br><code></code></span></div>
+    </details>
+    <svg id="canvas" xmlns="http://www.w3.org/2000/svg"><g id="vp"><g id="world"></g></g></svg>
+    <svg id="mini" xmlns="http://www.w3.org/2000/svg"><use href="#world"/><rect class="view" id="mview"/></svg>
+  </div>
+  <aside>
+    <details class="doc" open><summary>Specimens</summary>
+  <p>Each specimen, with its taxon, holding institute, locality and descriptive lookups.</p>
+</details>
+    <details class="doc" open><summary>Measurements</summary>
+  <p>A session is one observer measuring one specimen under a protocol. Its values are in data_scalar and data_3d.</p>
+</details>
+    <details class="doc" open><summary>Variables</summary>
+  <p>What can be measured, and how variables are grouped by body part.</p>
+</details>
+    <h2 id="selHead">Selected table</h2>
+    <div id="detail"></div>
+    <h2 id="relHead">Relationships</h2>
+    <div id="rels"></div>
+    <h2>Lines and keys</h2>
+    <div class="legend">
+      <div><svg width="44" height="16"><path d="M8 2V14M13 2V14M2 8H42" stroke="#6b7f93" stroke-width="2" fill="none"/></svg>exactly one (FK is NOT NULL)</div>
+      <div><svg width="44" height="16"><circle cx="16" cy="8" r="4.5" stroke="#6b7f93" stroke-width="2" fill="#fff"/><path d="M8 2V14M2 8H11.5M20.5 8H42" stroke="#6b7f93" stroke-width="2" fill="none"/></svg>zero or one (FK is nullable)</div>
+      <div><svg width="44" height="16"><path d="M2 2L14 8L2 14M2 8H42" stroke="#6b7f93" stroke-width="2" fill="none"/><circle cx="20" cy="8" r="4.5" stroke="#6b7f93" stroke-width="2" fill="#fff"/></svg>zero or many</div>
+      <div><span style="font:700 10px system-ui;color:#b88a00;width:22px">PK</span>primary key</div>
+      <div><span style="font:700 10px system-ui;color:#1f7fa8;width:22px">FK</span>foreign key (declared in the Django models)</div>
+      <div><span style="font:italic 11px system-ui;color:#7a8899;width:22px">null</span>nullable column; no mark = NOT NULL</div>
+    </div>
+    <p class="muted" style="margin-top:14px;font-size:12px">Columns and nullability come from the database; relationships from the Django models. Hover a column for its details.</p>
+  </aside>
+</div>
+<script>
+const W = 300, HEAD = 46, ROW = 24, FOOT = 26
+const COLORS = { ga: 'var(--ga)', gb: 'var(--gb)', sh: 'var(--sh)', ref: 'var(--ref)' }
+
+/* Tables. cols: n name, t type, pk, fk target, nul nullable, vals allowed values, def default, g review tag.
+   rules: k UNIQUE | CHECK | API | NOTE, x text, c columns it covers, g review tag. why: paragraphs. shared: used by both groups. */
+const TABLES = {
+ "data_type": {
+  "x": 540,
+  "y": 930,
+  "g": "sh",
+  "sub": "Scalar, 3D or external",
+  "cols": [
+   {
+    "n": "id",
+    "t": "int",
+    "pk": 1
+   },
+   {
+    "n": "description",
+    "t": "varchar(255)",
+    "nul": 1
+   },
+   {
+    "n": "data_type",
+    "t": "varchar(32)",
+    "nul": 1
+   },
+   {
+    "n": "comments",
+    "t": "text",
+    "nul": 1
+   }
+  ],
+  "rules": []
+ },
+ "laterality": {
+  "x": 540,
+  "y": 740,
+  "g": "sh",
+  "sub": "Side or plane of a variable",
+  "cols": [
+   {
+    "n": "id",
+    "t": "int",
+    "pk": 1
+   },
+   {
+    "n": "abbr",
+    "t": "varchar(1)",
+    "nul": 1
+   },
+   {
+    "n": "comments",
+    "t": "text",
+    "nul": 1
+   },
+   {
+    "n": "laterality",
+    "t": "varchar(255)"
+   }
+  ],
+  "rules": []
+ },
+ "bodypart_variable": {
+  "x": 540,
+  "y": 592,
+  "g": "sh",
+  "sub": "Which body part a variable belongs to",
+  "cols": [
+   {
+    "n": "id",
+    "t": "int",
+    "pk": 1
+   },
+   {
+    "n": "variable_id",
+    "t": "int",
+    "nul": 1,
+    "fk": "variable"
+   },
+   {
+    "n": "bodypart_id",
+    "t": "int",
+    "nul": 1,
+    "fk": "bodypart"
+   }
+  ],
+  "rules": []
+ },
+ "bodypart": {
+  "x": 120,
+  "y": 664,
+  "g": "sh",
+  "sub": "Body part tree",
+  "cols": [
+   {
+    "n": "id",
+    "t": "int",
+    "pk": 1
+   },
+   {
+    "n": "label",
+    "t": "varchar(255)",
+    "nul": 1
+   },
+   {
+    "n": "parent_id",
+    "t": "int",
+    "nul": 1,
+    "fk": "bodypart"
+   },
+   {
+    "n": "comments",
+    "t": "text",
+    "nul": 1
+   },
+   {
+    "n": "expand_in_tree",
+    "t": "int"
+   },
+   {
+    "n": "tree_root",
+    "t": "int"
+   }
+  ],
+  "rules": []
+ },
+ "variable": {
+  "x": 970,
+  "y": 694,
+  "g": "sh",
+  "sub": "A named measurement",
+  "cols": [
+   {
+    "n": "id",
+    "t": "int",
+    "pk": 1
+   },
+   {
+    "n": "label",
+    "t": "varchar(32)"
+   },
+   {
+    "n": "variable_name",
+    "t": "varchar(255)",
+    "nul": 1
+   },
+   {
+    "n": "laterality_id",
+    "t": "int",
+    "fk": "laterality"
+   },
+   {
+    "n": "datatype_id",
+    "t": "int",
+    "nul": 1,
+    "fk": "data_type"
+   },
+   {
+    "n": "paired_with_id",
+    "t": "int",
+    "nul": 1,
+    "fk": "variable"
+   },
+   {
+    "n": "comments",
+    "t": "text",
+    "nul": 1
+   }
+  ],
+  "rules": []
+ },
+ "data_scalar": {
+  "x": 1400,
+  "y": 418,
+  "g": "gb",
+  "sub": "One value per session and variable",
+  "cols": [
+   {
+    "n": "id",
+    "t": "int",
+    "pk": 1
+   },
+   {
+    "n": "session_id",
+    "t": "int",
+    "nul": 1,
+    "fk": "session"
+   },
+   {
+    "n": "variable_id",
+    "t": "int",
+    "nul": 1,
+    "fk": "variable"
+   },
+   {
+    "n": "value",
+    "t": "varchar(10)",
+    "nul": 1
+   },
+   {
+    "n": "updated_at",
+    "t": "datetime(6)"
+   }
+  ],
+  "rules": []
+ },
+ "data_3d": {
+  "x": 1400,
+  "y": 614,
+  "g": "gb",
+  "sub": "3D points per session and variable",
+  "cols": [
+   {
+    "n": "id",
+    "t": "int",
+    "pk": 1
+   },
+   {
+    "n": "session_id",
+    "t": "int",
+    "nul": 1,
+    "fk": "session"
+   },
+   {
+    "n": "variable_id",
+    "t": "int",
+    "nul": 1,
+    "fk": "variable"
+   },
+   {
+    "n": "datindex",
+    "t": "int",
+    "nul": 1
+   },
+   {
+    "n": "x",
+    "t": "double(16,4)",
+    "nul": 1
+   },
+   {
+    "n": "y",
+    "t": "double(16,4)",
+    "nul": 1
+   },
+   {
+    "n": "z",
+    "t": "double(16,4)",
+    "nul": 1
+   },
+   {
+    "n": "updated_at",
+    "t": "datetime(6)"
+   }
+  ],
+  "rules": []
+ },
+ "observer": {
+  "x": 1830,
+  "y": 442,
+  "g": "gb",
+  "sub": "Researcher who measured",
+  "cols": [
+   {
+    "n": "id",
+    "t": "int",
+    "pk": 1
+   },
+   {
+    "n": "researcher_name",
+    "t": "varchar(255)",
+    "nul": 1
+   },
+   {
+    "n": "initials",
+    "t": "varchar(4)",
+    "nul": 1
+   },
+   {
+    "n": "comments",
+    "t": "text",
+    "nul": 1
+   }
+  ],
+  "rules": []
+ },
+ "protocol": {
+  "x": 1830,
+  "y": 932,
+  "g": "gb",
+  "sub": "Protocol measured under",
+  "cols": [
+   {
+    "n": "id",
+    "t": "int",
+    "pk": 1
+   },
+   {
+    "n": "label",
+    "t": "varchar(255)",
+    "nul": 1
+   },
+   {
+    "n": "comments",
+    "t": "text",
+    "nul": 1
+   }
+  ],
+  "rules": []
+ },
+ "session": {
+  "x": 1830,
+  "y": 614,
+  "g": "gb",
+  "sub": "One measuring session on a specimen",
+  "cols": [
+   {
+    "n": "id",
+    "t": "int",
+    "pk": 1
+   },
+   {
+    "n": "observer_id",
+    "t": "int",
+    "nul": 1,
+    "fk": "observer"
+   },
+   {
+    "n": "specimen_id",
+    "t": "int",
+    "nul": 1,
+    "fk": "specimen"
+   },
+   {
+    "n": "protocol_id",
+    "t": "int",
+    "nul": 1,
+    "fk": "protocol"
+   },
+   {
+    "n": "comments",
+    "t": "text",
+    "nul": 1
+   },
+   {
+    "n": "filename",
+    "t": "varchar(255)",
+    "nul": 1
+   },
+   {
+    "n": "group_id",
+    "t": "int",
+    "nul": 1
+   },
+   {
+    "n": "original_id",
+    "t": "int",
+    "nul": 1,
+    "fk": "original"
+   },
+   {
+    "n": "updated_at",
+    "t": "datetime(6)"
+   }
+  ],
+  "rules": [
+   {
+    "k": "NOTE",
+    "x": "group_id points at Django's auth_group table (not shown)",
+    "c": [
+     "group_id"
+    ]
+   }
+  ]
+ },
+ "original": {
+  "x": 1830,
+  "y": 1080,
+  "g": "gb",
+  "sub": "Original or cast",
+  "cols": [
+   {
+    "n": "id",
+    "t": "int",
+    "pk": 1
+   },
+   {
+    "n": "abbr",
+    "t": "varchar(2)",
+    "nul": 1
+   },
+   {
+    "n": "comments",
+    "t": "text",
+    "nul": 1
+   },
+   {
+    "n": "original_or_cast",
+    "t": "varchar(16)"
+   }
+  ],
+  "rules": []
+ },
+ "taxonomic_type": {
+  "x": 2790,
+  "y": 1350,
+  "g": "ga",
+  "sub": "Holotype, lectotype and so on",
+  "cols": [
+   {
+    "n": "id",
+    "t": "int",
+    "pk": 1
+   },
+   {
+    "n": "abbr",
+    "t": "varchar(2)",
+    "nul": 1
+   },
+   {
+    "n": "comments",
+    "t": "text",
+    "nul": 1
+   },
+   {
+    "n": "createby",
+    "t": "int",
+    "nul": 1
+   },
+   {
+    "n": "created_at",
+    "t": "datetime",
+    "nul": 1
+   },
+   {
+    "n": "updateby",
+    "t": "int",
+    "nul": 1
+   },
+   {
+    "n": "updated_at",
+    "t": "datetime",
+    "nul": 1
+   },
+   {
+    "n": "taxonomic_type",
+    "t": "varchar(16)"
+   }
+  ],
+  "rules": []
+ },
+ "specimen": {
+  "x": 2260,
+  "y": 688,
+  "g": "ga",
+  "sub": "One physical specimen",
+  "cols": [
+   {
+    "n": "id",
+    "t": "int",
+    "pk": 1
+   },
+   {
+    "n": "hypocode",
+    "t": "varchar(20)",
+    "nul": 1
+   },
+   {
+    "n": "taxon_id",
+    "t": "int",
+    "nul": 1,
+    "fk": "taxon"
+   },
+   {
+    "n": "institute_id",
+    "t": "int",
+    "nul": 1,
+    "fk": "institute"
+   },
+   {
+    "n": "catalog_number",
+    "t": "varchar(64)",
+    "nul": 1
+   },
+   {
+    "n": "mass",
+    "t": "int",
+    "nul": 1
+   },
+   {
+    "n": "locality_id",
+    "t": "int",
+    "nul": 1,
+    "fk": "locality"
+   },
+   {
+    "n": "sex_id",
+    "t": "int",
+    "nul": 1,
+    "fk": "sex"
+   },
+   {
+    "n": "fossil_id",
+    "t": "int",
+    "nul": 1,
+    "fk": "fossil"
+   },
+   {
+    "n": "captive_id",
+    "t": "int",
+    "nul": 1,
+    "fk": "captive"
+   },
+   {
+    "n": "comments",
+    "t": "text",
+    "nul": 1
+   },
+   {
+    "n": "taxonomic_type_id",
+    "t": "int",
+    "fk": "taxonomic_type"
+   },
+   {
+    "n": "updated_at",
+    "t": "datetime(6)"
+   }
+  ],
+  "rules": []
+ },
+ "institute": {
+  "x": 2790,
+  "y": 40,
+  "g": "ga",
+  "sub": "Institution holding specimens",
+  "cols": [
+   {
+    "n": "id",
+    "t": "int",
+    "pk": 1
+   },
+   {
+    "n": "abbr",
+    "t": "varchar(16)",
+    "nul": 1
+   },
+   {
+    "n": "institute_name",
+    "t": "varchar(255)"
+   },
+   {
+    "n": "institute_department",
+    "t": "varchar(255)",
+    "nul": 1
+   },
+   {
+    "n": "locality_id",
+    "t": "int",
+    "nul": 1,
+    "fk": "locality"
+   },
+   {
+    "n": "comments",
+    "t": "text",
+    "nul": 1
+   }
+  ],
+  "rules": []
+ },
+ "taxon": {
+  "x": 2790,
+  "y": 504,
+  "g": "ga",
+  "sub": "Taxonomic tree",
+  "cols": [
+   {
+    "n": "id",
+    "t": "int",
+    "pk": 1
+   },
+   {
+    "n": "parent_id",
+    "t": "int",
+    "nul": 1,
+    "fk": "taxon"
+   },
+   {
+    "n": "taxonomic_rank_id",
+    "t": "int",
+    "nul": 1,
+    "fk": "taxonomic_rank"
+   },
+   {
+    "n": "label",
+    "t": "varchar(255)",
+    "nul": 1
+   },
+   {
+    "n": "expand_in_tree",
+    "t": "tinyint(1)"
+   },
+   {
+    "n": "fossil_id",
+    "t": "int",
+    "fk": "fossil"
+   },
+   {
+    "n": "comments",
+    "t": "text",
+    "nul": 1
+   },
+   {
+    "n": "tree_root",
+    "t": "tinyint(1)"
+   }
+  ],
+  "rules": []
+ },
+ "locality": {
+  "x": 2790,
+  "y": 260,
+  "g": "ga",
+  "sub": "Where a specimen is from",
+  "cols": [
+   {
+    "n": "id",
+    "t": "int",
+    "pk": 1
+   },
+   {
+    "n": "locality_name",
+    "t": "varchar(255)",
+    "nul": 1
+   },
+   {
+    "n": "continent_id",
+    "t": "int",
+    "nul": 1,
+    "fk": "continent"
+   },
+   {
+    "n": "latitude",
+    "t": "double(16,4)",
+    "nul": 1
+   },
+   {
+    "n": "longitude",
+    "t": "double(16,4)",
+    "nul": 1
+   },
+   {
+    "n": "comments",
+    "t": "text",
+    "nul": 1
+   },
+   {
+    "n": "country_id",
+    "t": "int",
+    "nul": 1,
+    "fk": "country"
+   }
+  ],
+  "rules": []
+ },
+ "sex": {
+  "x": 2790,
+  "y": 784,
+  "g": "ga",
+  "sub": "Sex of a specimen",
+  "cols": [
+   {
+    "n": "id",
+    "t": "int",
+    "pk": 1
+   },
+   {
+    "n": "label",
+    "t": "varchar(16)",
+    "nul": 1
+   },
+   {
+    "n": "abbr",
+    "t": "varchar(2)",
+    "nul": 1
+   },
+   {
+    "n": "comments",
+    "t": "text",
+    "nul": 1
+   }
+  ],
+  "rules": []
+ },
+ "captive": {
+  "x": 2790,
+  "y": 1178,
+  "g": "ga",
+  "sub": "Captive or wild-caught",
+  "cols": [
+   {
+    "n": "id",
+    "t": "int",
+    "pk": 1
+   },
+   {
+    "n": "abbr",
+    "t": "varchar(2)",
+    "nul": 1
+   },
+   {
+    "n": "comments",
+    "t": "text",
+    "nul": 1
+   },
+   {
+    "n": "captive_or_wild",
+    "t": "varchar(16)"
+   }
+  ],
+  "rules": []
+ },
+ "fossil": {
+  "x": 2790,
+  "y": 968,
+  "g": "ga",
+  "sub": "Fossil or extant",
+  "cols": [
+   {
+    "n": "id",
+    "t": "int",
+    "pk": 1
+   },
+   {
+    "n": "abbr",
+    "t": "varchar(2)",
+    "nul": 1
+   },
+   {
+    "n": "comments",
+    "t": "text",
+    "nul": 1
+   },
+   {
+    "n": "label",
+    "t": "varchar(16)"
+   }
+  ],
+  "rules": [
+   {
+    "k": "UNIQUE",
+    "x": "abbr",
+    "c": [
+     "abbr"
+    ]
+   },
+   {
+    "k": "UNIQUE",
+    "x": "label",
+    "c": [
+     "label"
+    ]
+   }
+  ]
+ },
+ "taxonomic_rank": {
+  "x": 3260,
+  "y": 648,
+  "g": "ga",
+  "sub": "Rank of a taxon",
+  "cols": [
+   {
+    "n": "id",
+    "t": "int",
+    "pk": 1
+   },
+   {
+    "n": "name",
+    "t": "varchar(255)",
+    "nul": 1
+   },
+   {
+    "n": "comments",
+    "t": "text",
+    "nul": 1
+   },
+   {
+    "n": "rank",
+    "t": "varchar(255)"
+   }
+  ],
+  "rules": []
+ },
+ "continent": {
+  "x": 3260,
+  "y": 322,
+  "g": "ga",
+  "sub": "Continents",
+  "cols": [
+   {
+    "n": "id",
+    "t": "int",
+    "pk": 1
+   },
+   {
+    "n": "continent_name",
+    "t": "varchar(32)",
+    "nul": 1
+   },
+   {
+    "n": "comments",
+    "t": "text",
+    "nul": 1
+   }
+  ],
+  "rules": []
+ },
+ "country": {
+  "x": 3260,
+  "y": 500,
+  "g": "ga",
+  "sub": "Countries",
+  "cols": [
+   {
+    "n": "id",
+    "t": "int",
+    "pk": 1
+   },
+   {
+    "n": "country_name",
+    "t": "varchar(191)"
+   },
+   {
+    "n": "comments",
+    "t": "text",
+    "nul": 1
+   }
+  ],
+  "rules": []
+ }
+}
+for (const t of Object.values(TABLES)) t.rules = t.rules || []
+const APPEND_ONLY = new Set()
+
+/* Relationships: from = the FK column, to = the key it points at; [table, column, side]. lane = x of the vertical run. */
+const EDGES = [
+ {
+  "id": "bodypart-parent_id",
+  "from": [
+   "bodypart",
+   "parent_id",
+   "r"
+  ],
+  "to": [
+   "bodypart",
+   "id",
+   "r"
+  ],
+  "lane": 455,
+  "dy": [
+   0.0,
+   3.5
+  ],
+  "title": "bodypart.parent_id points at bodypart",
+  "text": "Django on_delete: PROTECT."
+ },
+ {
+  "id": "bodypart_variable-variable_id",
+  "from": [
+   "bodypart_variable",
+   "variable_id",
+   "r"
+  ],
+  "to": [
+   "variable",
+   "id",
+   "l"
+  ],
+  "lane": 905,
+  "dy": [
+   0.0,
+   0.0
+  ],
+  "title": "bodypart_variable.variable_id points at variable",
+  "text": "Django on_delete: PROTECT."
+ },
+ {
+  "id": "bodypart_variable-bodypart_id",
+  "from": [
+   "bodypart_variable",
+   "bodypart_id",
+   "l"
+  ],
+  "to": [
+   "bodypart",
+   "id",
+   "r"
+  ],
+  "lane": 505,
+  "dy": [
+   0.0,
+   -3.5
+  ],
+  "title": "bodypart_variable.bodypart_id points at bodypart",
+  "text": "Django on_delete: PROTECT."
+ },
+ {
+  "id": "data_3d-session_id",
+  "from": [
+   "data_3d",
+   "session_id",
+   "r"
+  ],
+  "to": [
+   "session",
+   "id",
+   "l"
+  ],
+  "lane": 1735,
+  "dy": [
+   0.0,
+   3.5
+  ],
+  "title": "data_3d.session_id points at session",
+  "text": "Django on_delete: PROTECT."
+ },
+ {
+  "id": "data_3d-variable_id",
+  "from": [
+   "data_3d",
+   "variable_id",
+   "l"
+  ],
+  "to": [
+   "variable",
+   "id",
+   "r"
+  ],
+  "lane": 1365,
+  "dy": [
+   0.0,
+   0.0
+  ],
+  "title": "data_3d.variable_id points at variable",
+  "text": "Django on_delete: PROTECT."
+ },
+ {
+  "id": "data_scalar-session_id",
+  "from": [
+   "data_scalar",
+   "session_id",
+   "r"
+  ],
+  "to": [
+   "session",
+   "id",
+   "l"
+  ],
+  "lane": 1765,
+  "dy": [
+   0.0,
+   -3.5
+  ],
+  "title": "data_scalar.session_id points at session",
+  "text": "Django on_delete: PROTECT."
+ },
+ {
+  "id": "data_scalar-variable_id",
+  "from": [
+   "data_scalar",
+   "variable_id",
+   "l"
+  ],
+  "to": [
+   "variable",
+   "id",
+   "r"
+  ],
+  "lane": 1335,
+  "dy": [
+   0.0,
+   -7.0
+  ],
+  "title": "data_scalar.variable_id points at variable",
+  "text": "Django on_delete: PROTECT."
+ },
+ {
+  "id": "institute-locality_id",
+  "from": [
+   "institute",
+   "locality_id",
+   "l"
+  ],
+  "to": [
+   "locality",
+   "id",
+   "l"
+  ],
+  "lane": 2755,
+  "dy": [
+   0.0,
+   -3.5
+  ],
+  "title": "institute.locality_id points at locality",
+  "text": "Django on_delete: SET_DEFAULT."
+ },
+ {
+  "id": "locality-continent_id",
+  "from": [
+   "locality",
+   "continent_id",
+   "r"
+  ],
+  "to": [
+   "continent",
+   "id",
+   "l"
+  ],
+  "lane": 3200,
+  "dy": [
+   0.0,
+   0.0
+  ],
+  "title": "locality.continent_id points at continent",
+  "text": "Django on_delete: SET_DEFAULT."
+ },
+ {
+  "id": "locality-country_id",
+  "from": [
+   "locality",
+   "country_id",
+   "r"
+  ],
+  "to": [
+   "country",
+   "id",
+   "l"
+  ],
+  "lane": 3175,
+  "dy": [
+   0.0,
+   0.0
+  ],
+  "title": "locality.country_id points at country",
+  "text": "Django on_delete: SET_DEFAULT."
+ },
+ {
+  "id": "session-observer_id",
+  "from": [
+   "session",
+   "observer_id",
+   "r"
+  ],
+  "to": [
+   "observer",
+   "id",
+   "r"
+  ],
+  "lane": 2195,
+  "dy": [
+   0.0,
+   0.0
+  ],
+  "title": "session.observer_id points at observer",
+  "text": "Django on_delete: PROTECT."
+ },
+ {
+  "id": "session-specimen_id",
+  "from": [
+   "session",
+   "specimen_id",
+   "r"
+  ],
+  "to": [
+   "specimen",
+   "id",
+   "l"
+  ],
+  "lane": 2225,
+  "dy": [
+   0.0,
+   0.0
+  ],
+  "title": "session.specimen_id points at specimen",
+  "text": "Django on_delete: PROTECT."
+ },
+ {
+  "id": "session-protocol_id",
+  "from": [
+   "session",
+   "protocol_id",
+   "l"
+  ],
+  "to": [
+   "protocol",
+   "id",
+   "l"
+  ],
+  "lane": 1795,
+  "dy": [
+   0.0,
+   0.0
+  ],
+  "title": "session.protocol_id points at protocol",
+  "text": "Django on_delete: PROTECT."
+ },
+ {
+  "id": "session-original_id",
+  "from": [
+   "session",
+   "original_id",
+   "r"
+  ],
+  "to": [
+   "original",
+   "id",
+   "r"
+  ],
+  "lane": 2165,
+  "dy": [
+   0.0,
+   0.0
+  ],
+  "title": "session.original_id points at original",
+  "text": "Django on_delete: PROTECT."
+ },
+ {
+  "id": "taxon-parent_id",
+  "from": [
+   "taxon",
+   "parent_id",
+   "r"
+  ],
+  "to": [
+   "taxon",
+   "id",
+   "r"
+  ],
+  "lane": 3125,
+  "dy": [
+   0.0,
+   0.0
+  ],
+  "title": "taxon.parent_id points at taxon",
+  "text": "Django on_delete: PROTECT."
+ },
+ {
+  "id": "taxon-taxonomic_rank_id",
+  "from": [
+   "taxon",
+   "taxonomic_rank_id",
+   "r"
+  ],
+  "to": [
+   "taxonomic_rank",
+   "id",
+   "l"
+  ],
+  "lane": 3225,
+  "dy": [
+   0.0,
+   0.0
+  ],
+  "title": "taxon.taxonomic_rank_id points at taxonomic_rank",
+  "text": "Django on_delete: PROTECT."
+ },
+ {
+  "id": "taxon-fossil_id",
+  "from": [
+   "taxon",
+   "fossil_id",
+   "r"
+  ],
+  "to": [
+   "fossil",
+   "id",
+   "r"
+  ],
+  "lane": 3150,
+  "dy": [
+   0.0,
+   0.0
+  ],
+  "title": "taxon.fossil_id points at fossil",
+  "text": "Django on_delete: PROTECT."
+ },
+ {
+  "id": "variable-laterality_id",
+  "from": [
+   "variable",
+   "laterality_id",
+   "l"
+  ],
+  "to": [
+   "laterality",
+   "id",
+   "r"
+  ],
+  "lane": 875,
+  "dy": [
+   0.0,
+   0.0
+  ],
+  "title": "variable.laterality_id points at laterality",
+  "text": "Django on_delete: PROTECT."
+ },
+ {
+  "id": "variable-datatype_id",
+  "from": [
+   "variable",
+   "datatype_id",
+   "l"
+  ],
+  "to": [
+   "data_type",
+   "id",
+   "r"
+  ],
+  "lane": 935,
+  "dy": [
+   0.0,
+   0.0
+  ],
+  "title": "variable.datatype_id points at data_type",
+  "text": "Django on_delete: PROTECT."
+ },
+ {
+  "id": "variable-paired_with_id",
+  "from": [
+   "variable",
+   "paired_with_id",
+   "r"
+  ],
+  "to": [
+   "variable",
+   "id",
+   "r"
+  ],
+  "lane": 1305,
+  "dy": [
+   0.0,
+   7.0
+  ],
+  "title": "variable.paired_with_id points at variable",
+  "text": "Django on_delete: PROTECT."
+ },
+ {
+  "id": "specimen-taxon_id",
+  "from": [
+   "specimen",
+   "taxon_id",
+   "r"
+  ],
+  "to": [
+   "taxon",
+   "id",
+   "l"
+  ],
+  "lane": 2686,
+  "dy": [
+   0.0,
+   0.0
+  ],
+  "title": "specimen.taxon_id points at taxon",
+  "text": "Django on_delete: PROTECT."
+ },
+ {
+  "id": "specimen-institute_id",
+  "from": [
+   "specimen",
+   "institute_id",
+   "r"
+  ],
+  "to": [
+   "institute",
+   "id",
+   "l"
+  ],
+  "lane": 2595,
+  "dy": [
+   0.0,
+   0.0
+  ],
+  "title": "specimen.institute_id points at institute",
+  "text": "Django on_delete: PROTECT."
+ },
+ {
+  "id": "specimen-locality_id",
+  "from": [
+   "specimen",
+   "locality_id",
+   "r"
+  ],
+  "to": [
+   "locality",
+   "id",
+   "l"
+  ],
+  "lane": 2664,
+  "dy": [
+   0.0,
+   3.5
+  ],
+  "title": "specimen.locality_id points at locality",
+  "text": "Django on_delete: SET_DEFAULT."
+ },
+ {
+  "id": "specimen-sex_id",
+  "from": [
+   "specimen",
+   "sex_id",
+   "r"
+  ],
+  "to": [
+   "sex",
+   "id",
+   "l"
+  ],
+  "lane": 2732,
+  "dy": [
+   0.0,
+   0.0
+  ],
+  "title": "specimen.sex_id points at sex",
+  "text": "Django on_delete: PROTECT."
+ },
+ {
+  "id": "specimen-fossil_id",
+  "from": [
+   "specimen",
+   "fossil_id",
+   "r"
+  ],
+  "to": [
+   "fossil",
+   "id",
+   "l"
+  ],
+  "lane": 2709,
+  "dy": [
+   0.0,
+   0.0
+  ],
+  "title": "specimen.fossil_id points at fossil",
+  "text": "Django on_delete: PROTECT."
+ },
+ {
+  "id": "specimen-captive_id",
+  "from": [
+   "specimen",
+   "captive_id",
+   "r"
+  ],
+  "to": [
+   "captive",
+   "id",
+   "l"
+  ],
+  "lane": 2641,
+  "dy": [
+   0.0,
+   0.0
+  ],
+  "title": "specimen.captive_id points at captive",
+  "text": "Django on_delete: PROTECT."
+ },
+ {
+  "id": "specimen-taxonomic_type_id",
+  "from": [
+   "specimen",
+   "taxonomic_type_id",
+   "r"
+  ],
+  "to": [
+   "taxonomic_type",
+   "id",
+   "l"
+  ],
+  "lane": 2618,
+  "dy": [
+   0.0,
+   0.0
+  ],
+  "title": "specimen.taxonomic_type_id points at taxonomic_type",
+  "text": "Django on_delete: PROTECT."
+ }
+]
+const colOf = (t, c) => TABLES[t].cols.find(x => x.n === c)
+for (const e of EDGES) e.ends = ['0n', colOf(...e.from).nul ? '01' : '1']
+
+const NS = 'http://www.w3.org/2000/svg'
+const el = (tag, attrs = {}, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent?.appendChild(e); return e }
+const world = document.getElementById('world'), svg = document.getElementById('canvas'), vp = document.getElementById('vp')
+const tH = t => HEAD + TABLES[t].cols.length * ROW + (TABLES[t].rules.length ? FOOT : 0)
+const rowY = (t, c) => TABLES[t].y + HEAD + TABLES[t].cols.findIndex(x => x.n === c) * ROW + ROW / 2
+const sideX = (t, s) => TABLES[t].x + (s === 'r' ? W : 0)
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+
+// Edges first so tables sit on top
+const edgeEls = {}
+function roundedPath(pts, r = 10) {
+  let d = `M${pts[0][0]} ${pts[0][1]}`
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [px, py] = pts[i - 1], [x, y] = pts[i], [nx, ny] = pts[i + 1]
+    const a = Math.min(r, Math.hypot(x - px, y - py) / 2), b = Math.min(r, Math.hypot(nx - x, ny - y) / 2)
+    const ux = Math.sign(x - px), uy = Math.sign(y - py), vx = Math.sign(nx - x), vy = Math.sign(ny - y)
+    d += ` L${x - ux * a} ${y - uy * a} Q${x} ${y} ${x + vx * b} ${y + vy * b}`
+  }
+  const [lx, ly] = pts[pts.length - 1]
+  return d + ` L${lx} ${ly}`
+}
+function marker(g, x, y, d, kind) {   // d: +1 line leaves to the right, -1 to the left
+  const p = (dx, dy) => `${x + d * dx} ${y + dy}`
+  if (kind === '1') { el('path', { class: 'mk', d: `M${p(8, -7)}L${p(8, 7)}M${p(13, -7)}L${p(13, 7)}` }, g) }
+  if (kind === '01') { el('path', { class: 'mk', d: `M${p(8, -7)}L${p(8, 7)}` }, g); el('circle', { class: 'mk c', cx: x + d * 17, cy: y, r: 4.5 }, g) }
+  if (kind === '0n') { el('path', { class: 'mk', d: `M${p(0, -7)}L${p(13, 0)}L${p(0, 7)}` }, g); el('circle', { class: 'mk c', cx: x + d * 20, cy: y, r: 4.5 }, g) }
+}
+for (const e of EDGES) {
+  const [ft, fc, fs] = e.from, [tt, tc, ts] = e.to
+  const s = [sideX(ft, fs), rowY(ft, fc) + e.dy[0]], t = [sideX(tt, ts), rowY(tt, tc) + e.dy[1]]
+  const pts = [s, [e.lane, s[1]], [e.lane, t[1]], t]
+  const g = el('g', { class: 'edge', 'data-id': e.id }, world)
+  const d = roundedPath(pts)
+  el('path', { class: 'line', d }, g)
+  el('path', { class: 'hit', d }, g)
+  marker(g, s[0], s[1], fs === 'r' ? 1 : -1, e.ends[0])
+  marker(g, t[0], t[1], ts === 'r' ? 1 : -1, e.ends[1])
+  el('title', {}, g).textContent = `${e.title}\n${ft}.${fc} → ${tt}.${tc}`
+  e.pts = pts
+  edgeEls[e.id] = g
+}
+
+// Tables
+const tblEls = {}, rowEls = {}
+const FKCOL = new Set(EDGES.map(e => `${e.from[0]}.${e.from[1]}`))
+function colTip(name, c) {
+  const t = TABLES[name]
+  const lines = [`${name}.${c.n}: ${c.t}${c.nul ? ', nullable' : ', NOT NULL'}${c.pk ? ', primary key' : ''}`]
+  if (c.def) lines.push(`default ${c.def}`)
+  if (c.fk) lines.push(`FK → ${c.fk}.id${c.fk === name ? ' (self)' : ''}`)
+  if (c.vals) lines.push(`values: ${c.vals.join(' | ')}${c.valsNote ? ` (${c.valsNote})` : ''}`)
+  if (c.g) lines.push(`changed by the latest review (${c.g})`)
+  t.rules.filter(r => r.c.includes(c.n) && !(r.k === 'CHECK' && r.c.length === 1 && c.vals))
+    .forEach(r => lines.push(`${r.k}: ${r.x}${r.g ? ` (${r.g})` : ''}`))
+  if (c.pk) { const inc = EDGES.filter(e => e.to[0] === name); if (inc.length) lines.push(`referenced by ${inc.map(e => `${e.from[0]}.${e.from[1]}`).join(', ')}`) }
+  return lines.join('\n')
+}
+for (const [name, t] of Object.entries(TABLES)) {
+  const g = el('g', { class: 'tbl', 'data-t': name }, world), h = tH(name)
+  el('rect', { class: 'box', x: t.x, y: t.y, width: W, height: h, rx: 10 }, g)
+  el('path', { d: `M${t.x} ${t.y + 10}a10 10 0 0 1 10 -10h${W - 20}a10 10 0 0 1 10 10v${HEAD - 10}h${-W}z`, fill: COLORS[t.g] }, g)
+  el('text', { class: 'hd', x: t.x + 14, y: t.y + 21 }, g).textContent = name
+  el('text', { class: 'sub', x: t.x + 14, y: t.y + 37 }, g).textContent = t.sub
+  if (APPEND_ONLY.has(name)) {
+    const tg = el('g', { class: 'tag' }, g)
+    el('rect', { x: t.x + W - 92, y: t.y + 9, width: 82, height: 22, rx: 11 }, tg)
+    el('text', { x: t.x + W - 51, y: t.y + 24, 'text-anchor': 'middle' }, tg).textContent = 'append-only'
+  }
+  t.cols.forEach((c, i) => {
+    const y = t.y + HEAD + i * ROW
+    const linked = EDGES.some(e => (e.from[0] === name && e.from[1] === c.n) || (e.to[0] === name && e.to[1] === c.n))
+    const r = el('g', { class: 'row' + (linked ? ' key' : '') }, g)
+    rowEls[`${name}.${c.n}`] = r
+    el('rect', { class: 'bg', x: t.x + 1.5, y, width: W - 3, height: ROW, fill: 'transparent' }, r)
+    if (i) el('line', { x1: t.x + 1, x2: t.x + W - 1, y1: y, y2: y, stroke: '#eef1f3' }, r)
+    if (c.pk) el('text', { class: 'pk', x: t.x + 10, y: y + 16 }, r).textContent = 'PK'
+    if (FKCOL.has(`${name}.${c.n}`)) el('text', { class: 'fk', x: t.x + 10, y: y + 16 }, r).textContent = 'FK'
+    el('text', { class: 'cn', x: t.x + 34, y: y + 16, 'font-weight': linked ? 700 : 400 }, r).textContent = c.n
+    const ct = el('text', { class: 'ct', x: t.x + W - 12, y: y + 16, 'text-anchor': 'end' }, r)
+    if (c.nul) el('tspan', { class: 'nl' }, ct).textContent = 'null  '
+    el('tspan', {}, ct).textContent = c.t
+    if (c.g) {
+      const cx = t.x + 34 + c.n.length * 7.9 + 8, cw = c.g.length * 6 + 8
+      el('rect', { x: cx, y: y + 5, width: cw, height: 14, rx: 3, fill: 'var(--rev)' }, r)
+      el('text', { class: 'chip', x: cx + cw / 2, y: y + 15, 'text-anchor': 'middle' }, r).textContent = c.g
+    }
+    el('title', {}, r).textContent = colTip(name, c)
+  })
+  if (t.rules.length) {
+    const y = t.y + HEAD + t.cols.length * ROW
+    el('line', { x1: t.x + 1, x2: t.x + W - 1, y1: y, y2: y, stroke: '#eef1f3' }, g)
+    const n = k => t.rules.filter(r => r.k === k).length
+    const parts = [['UNIQUE', 'unique', 'unique'], ['CHECK', 'check', 'checks'], ['API', 'API rule', 'API rules'], ['NOTE', 'note', 'notes']]
+      .filter(([k]) => n(k)).map(([k, one, many]) => `${n(k)} ${n(k) > 1 ? many : one}`)
+    el('text', { class: 'ft', x: t.x + 12, y: y + 17 }, g).textContent = parts.join(' · ')
+  }
+  tblEls[name] = g
+}
+
+// Pan / zoom: view = {x, y, k}; screen = world * k + (x, y)
+const B = (() => { const b = world.getBBox(); return { x: b.x - 40, y: b.y - 40, w: b.width + 80, h: b.height + 80 } })()
+let V = { x: 0, y: 0, k: 1 }, anim = null
+const KMIN = 0.15, KMAX = 4
+const clampK = k => Math.min(KMAX, Math.max(KMIN, k))
+function apply() {
+  vp.setAttribute('transform', `translate(${V.x} ${V.y}) scale(${V.k})`)
+  document.getElementById('zlbl').textContent = Math.round(V.k * 100) + '%'
+  const r = svg.getBoundingClientRect(), m = document.getElementById('mview')
+  m.setAttribute('x', -V.x / V.k); m.setAttribute('y', -V.y / V.k)
+  m.setAttribute('width', r.width / V.k); m.setAttribute('height', r.height / V.k)
+}
+document.getElementById('mini').setAttribute('viewBox', `${B.x} ${B.y} ${B.w} ${B.h}`)
+function fitBox(b, pad = 40, kmax = 1.4) {
+  const r = svg.getBoundingClientRect(), key = document.getElementById('key')
+  const inset = key.open ? key.offsetWidth + 24 : 0
+  const w = r.width - inset >= 700 ? r.width - inset : r.width   // keep clear of the open legend when there's room
+  const k = clampK(Math.min((w - pad * 2) / b.w, (r.height - pad * 2) / b.h, kmax))
+  return { k, x: w / 2 - (b.x + b.w / 2) * k, y: r.height / 2 - (b.y + b.h / 2) * k }
+}
+function glide(to, ms = 650) {   // smooth move so the eye can follow where the view goes
+  cancelAnimationFrame(anim)
+  const from = { ...V }, t0 = performance.now()
+  const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
+  const step = now => {
+    const p = Math.min(1, (now - t0) / ms), e = ease(p)
+    V = { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e, k: from.k + (to.k - from.k) * e }
+    apply(); if (p < 1) anim = requestAnimationFrame(step)
+  }
+  anim = requestAnimationFrame(step)
+}
+function zoomAt(f, sx, sy, smooth) {
+  const k = clampK(V.k * f), r = k / V.k
+  const to = { k, x: sx - (sx - V.x) * r, y: sy - (sy - V.y) * r }
+  smooth ? glide(to, 250) : (cancelAnimationFrame(anim), V = to, apply())
+}
+const center = () => { const r = svg.getBoundingClientRect(); return [r.width / 2, r.height / 2] }
+document.getElementById('zin').onclick = () => zoomAt(1.3, ...center(), true)
+document.getElementById('zout').onclick = () => zoomAt(1 / 1.3, ...center(), true)
+document.getElementById('fit').onclick = () => glide(fitBox(B))
+
+svg.addEventListener('wheel', ev => {
+  ev.preventDefault()
+  const r = svg.getBoundingClientRect()
+  zoomAt(Math.exp(-ev.deltaY * (ev.ctrlKey ? 0.01 : 0.0015)), ev.clientX - r.left, ev.clientY - r.top)
+}, { passive: false })
+svg.addEventListener('dblclick', ev => { const r = svg.getBoundingClientRect(); zoomAt(1.6, ev.clientX - r.left, ev.clientY - r.top, true) })
+
+// Drag to pan, two fingers to pinch; a click without movement selects
+const pts = new Map(); let moved = false, pinch = null
+const stage = document.getElementById('stage')
+svg.addEventListener('pointerdown', ev => {
+  svg.setPointerCapture(ev.pointerId); pts.set(ev.pointerId, [ev.clientX, ev.clientY]); moved = false
+  cancelAnimationFrame(anim); stage.classList.add('dragging')
+  if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]) } }
+})
+svg.addEventListener('pointermove', ev => {
+  if (!pts.has(ev.pointerId)) return
+  const [px, py] = pts.get(ev.pointerId); pts.set(ev.pointerId, [ev.clientX, ev.clientY])
+  if (pts.size === 2 && pinch) {
+    const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), r = svg.getBoundingClientRect()
+    zoomAt(d / pinch.d, (a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top); pinch.d = d; moved = true; return
+  }
+  const dx = ev.clientX - px, dy = ev.clientY - py
+  if (Math.abs(dx) + Math.abs(dy) > 0) { if (!moved && Math.abs(dx) + Math.abs(dy) < 3) return; moved = true; V.x += dx; V.y += dy; apply() }
+})
+const up = ev => {
+  pts.delete(ev.pointerId); if (pts.size < 2) pinch = null
+  if (!pts.size) stage.classList.remove('dragging')
+  if (!moved && ev.type === 'pointerup') pick(document.elementFromPoint(ev.clientX, ev.clientY))
+}
+svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up)
+
+// Minimap: click or drag to move the view there
+const mini = document.getElementById('mini')
+function miniGo(ev, smooth) {
+  const r = mini.getBoundingClientRect(), s = Math.max(B.w / r.width, B.h / r.height)
+  const ox = B.x + (B.w - r.width * s) / 2, oy = B.y + (B.h - r.height * s) / 2
+  const wx = ox + (ev.clientX - r.left) * s, wy = oy + (ev.clientY - r.top) * s, c = center()
+  const to = { k: V.k, x: c[0] - wx * V.k, y: c[1] - wy * V.k }
+  smooth ? glide(to, 400) : (V = to, apply())
+}
+mini.addEventListener('pointerdown', ev => { mini.setPointerCapture(ev.pointerId); miniGo(ev, true); mini.dataset.drag = 1 })
+mini.addEventListener('pointermove', ev => { if (mini.dataset.drag) miniGo(ev, false) })
+mini.addEventListener('pointerup', () => { delete mini.dataset.drag })
+
+window.addEventListener('keydown', ev => {
+  const c = center(), s = 80
+  if (ev.key === '+' || ev.key === '=') zoomAt(1.3, ...c, true)
+  else if (ev.key === '-' || ev.key === '_') zoomAt(1 / 1.3, ...c, true)
+  else if (ev.key === '0') glide(fitBox(B))
+  else if (ev.key === 'Escape') select(null)
+  else if (ev.key.startsWith('Arrow')) {
+    const d = { ArrowLeft: [s, 0], ArrowRight: [-s, 0], ArrowUp: [0, s], ArrowDown: [0, -s] }[ev.key]
+    glide({ ...V, x: V.x + d[0], y: V.y + d[1] }, 200)
+  } else return
+  ev.preventDefault()
+})
+window.addEventListener('resize', apply)
+
+// Selection: highlight, describe, glide to it
+const relBox = document.getElementById('rels'), detail = document.getElementById('detail')
+const ENDS = { '1': 'exactly one', '01': 'zero or one', '0n': 'zero or many' }
+const gb = g => g ? `<span class="gb" title="Changed by the latest review (${g})">${g}</span>` : ''
+relBox.innerHTML = EDGES.map(e => `<button class="rel" data-e="${e.id}">${esc(e.title)}<code>${e.from[0]}.${e.from[1]} → ${e.to[0]}.${e.to[1]}</code></button>`).join('')
+relBox.addEventListener('click', ev => { const b = ev.target.closest('[data-e]'); if (b) select({ edge: b.dataset.e }) })
+
+function pick(target) {
+  const eg = target?.closest?.('.edge'), tg = target?.closest?.('.tbl')
+  if (eg) select({ edge: eg.dataset.id }); else if (tg) select({ table: tg.dataset.t }); else select(null)
+}
+function boxOf(tables, extraPts = []) {
+  let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity
+  for (const t of tables) { const T = TABLES[t]; x1 = Math.min(x1, T.x); y1 = Math.min(y1, T.y); x2 = Math.max(x2, T.x + W); y2 = Math.max(y2, T.y + tH(t)) }
+  for (const [x, y] of extraPts) { x1 = Math.min(x1, x); y1 = Math.min(y1, y); x2 = Math.max(x2, x); y2 = Math.max(y2, y) }
+  return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 }
+}
+function hlEdge(e) { for (const [t, c] of [e.from, e.to]) rowEls[`${t}.${c}`].classList.add('hl') }
+detail.addEventListener('click', ev => { const t = ev.target.closest('[data-tbl]'); if (t) select({ table: t.dataset.tbl }) })
+// Hover a rule: its columns light up on the canvas
+let detailTable = null
+detail.addEventListener('mouseover', ev => {
+  document.querySelectorAll('.row.rh').forEach(n => n.classList.remove('rh'))
+  const li = ev.target.closest('li[data-r]'); if (!li || !detailTable) return
+  TABLES[detailTable].rules[li.dataset.r].c.forEach(c => rowEls[`${detailTable}.${c}`]?.classList.add('rh'))
+})
+detail.addEventListener('mouseleave', () => document.querySelectorAll('.row.rh').forEach(n => n.classList.remove('rh')))
+
+// Legend: each category lists its tables; clicking one highlights them and dims the rest
+const keyBox = document.getElementById('key')
+keyBox.querySelectorAll('div[data-grp]').forEach(d => {
+  d.querySelector('code').textContent = Object.keys(TABLES).filter(t => TABLES[t].g === d.dataset.grp).join(', ')
+})
+function selectGroup(g) {
+  document.getElementById('selHead').textContent = 'Selected group'
+  const was = keyBox.querySelector('div.act')?.dataset.grp
+  select(null)
+  if (was === g) return
+  const item = keyBox.querySelector(`div[data-grp="${g}"]`)
+  item.classList.add('act'); svg.classList.add('focus')
+  const names = Object.keys(TABLES).filter(t => TABLES[t].g === g), lit = new Set(names)
+  names.forEach(t => tblEls[t].classList.add('on'))
+  const edges = EDGES.filter(e => lit.has(e.from[0]) && lit.has(e.to[0]))
+  edges.forEach(e => edgeEls[e.id].classList.add('on'))
+  EDGES.filter(e => lit.has(e.from[0]) || lit.has(e.to[0])).forEach(e => relBox.querySelector(`[data-e="${e.id}"]`).classList.add('on'))
+  const label = item.querySelector('span:not(.sw)').innerHTML.split('<br>')[0]
+  filterRels(label.split(':')[0])
+  detail.innerHTML = `<b>${label}</b><p>${names.length} tables. Click one to follow its links.</p>` + names.map(t => `<button class="pbtn" data-tbl="${t}">${t}</button>`).join('')
+  glide(fitBox(boxOf(names, edges.flatMap(e => e.pts)), 60))
+}
+keyBox.addEventListener('click', ev => { const d = ev.target.closest('div[data-grp]'); if (d) selectGroup(d.dataset.grp) })
+
+// The relationships list follows the selection: a table's lines, a category's lines, or the selected line
+function filterRels(label) {
+  const head = document.getElementById('relHead'), shown = relBox.querySelectorAll('.rel.on').length
+  relBox.classList.toggle('filtered', !!label)
+  head.innerHTML = label ? `Relationships <small>· ${esc(label)}: ${shown}</small><button type="button" data-relall>Show all</button>` : 'Relationships'
+}
+document.getElementById('relHead').addEventListener('click', ev => {
+  if (!ev.target.closest('[data-relall]')) return
+  relBox.classList.remove('filtered')
+  ev.currentTarget.textContent = 'Relationships'
+})
+
+const IDLE = `<b>PRIMO schema</b>
+  <p>Click a table, a line, or a relationship below for its details. Click a group in the legend to highlight its tables.</p>`
+function tableDetail(t) {
+  const T = TABLES[t]
+  let h = `<b>${t}</b><p>${esc(T.sub)}.</p>`
+  if (T.why) h += '<h3>Why</h3>' + T.why.map(p => `<p>${esc(p)}</p>`).join('')
+  if (APPEND_ONLY.has(t)) h += '<span class="pill ao">append-only</span>'
+  if (T.g === 'ref') h += '<span class="pill">referenced, not changed</span>'
+  if (T.rules.length) {
+    h += '<h3>Keys, checks, API rules and notes</h3><ul class="rules">'
+      + T.rules.map((r, i) => `<li class="${r.k}" data-r="${i}"><span class="k">${r.k}</span>${esc(r.x)}${gb(r.g)}</li>`).join('') + '</ul>'
+  }
+  const vd = T.cols.filter(c => c.vals || c.def)
+  if (vd.length) {
+    h += '<h3>Values and defaults</h3>' + vd.map(c => `<div class="vals"><code>${c.n}</code>${gb(c.g)} `
+      + (c.vals ? c.vals.map(v => `<span class="chip">${esc(v)}</span>`).join('') + (c.valsNote ? ` <span class="muted">${esc(c.valsNote)}</span>` : '') : '')
+      + (c.def ? `<span class="muted">default</span> <code>${esc(c.def)}</code>` : '') + '</div>').join('')
+  }
+  const inc = EDGES.filter(e => e.to[0] === t)
+  if (inc.length) h += `<h3>Referenced by</h3><p>${inc.map(e => `<code>${e.from[0]}.${e.from[1]}</code>`).join(', ')}</p>`
+  const near = [...new Set(EDGES.filter(e => e.from[0] === t || e.to[0] === t).flatMap(e => [e.from[0], e.to[0]]))].filter(n => n !== t)
+  if (near.length) h += near.map(n => `<button class="pbtn" data-tbl="${n}">${n}</button>`).join('')
+  return h
+}
+function select(s) {
+  document.querySelectorAll('#key .act').forEach(n => n.classList.remove('act'))
+  document.querySelectorAll('.on').forEach(n => n.classList.remove('on'))
+  document.querySelectorAll('.row.hl, .row.rh').forEach(n => n.classList.remove('hl', 'rh'))
+  svg.classList.toggle('focus', !!s)
+  detailTable = null
+  document.getElementById('selHead').textContent = s && s.edge ? 'Selected relationship' : 'Selected table'
+  if (!s) { detail.innerHTML = IDLE; filterRels(null); return }
+  if (s.edge) {
+    const e = EDGES.find(x => x.id === s.edge)
+    edgeEls[e.id].classList.add('on'); tblEls[e.from[0]].classList.add('on'); tblEls[e.to[0]].classList.add('on')
+    relBox.querySelector(`[data-e="${e.id}"]`).classList.add('on')
+    hlEdge(e)
+    const self = e.from[0] === e.to[0]
+    detail.innerHTML = `<b>${esc(e.title)}</b>`
+      + `<p><strong>FK</strong> <code>${e.from[0]}.${e.from[1]}</code> → <strong>PK</strong> <code>${e.to[0]}.${e.to[1]}</code>${self ? ' <span class="muted">(self)</span>' : ''}</p>`
+      + `<p>${esc(e.text)}</p><p class="muted">Each ${e.from[0]} row points at ${ENDS[e.ends[1]]} ${e.to[0]} row; each ${e.to[0]} row has zero or many ${e.from[0]} rows.</p>`
+      + [...new Set([e.from[0], e.to[0]])].map(t => `<button class="pbtn" data-tbl="${t}">${t}</button>`).join('')
+    filterRels('the selected line')
+    glide(fitBox(boxOf([e.from[0], e.to[0]], e.pts), 60))
+  } else {
+    const t = s.table, mine = EDGES.filter(e => e.from[0] === t || e.to[0] === t)
+    tblEls[t].classList.add('on')
+    const near = new Set([t])
+    mine.forEach(e => { hlEdge(e); edgeEls[e.id].classList.add('on'); near.add(e.from[0]); near.add(e.to[0]); relBox.querySelector(`[data-e="${e.id}"]`).classList.add('on') })
+    near.forEach(n => tblEls[n].classList.add('on'))
+    detailTable = t
+    detail.innerHTML = tableDetail(t)
+    filterRels(t)
+    glide(fitBox(boxOf([...near], mine.flatMap(e => e.pts)), 60))
+  }
+}
+
+detail.innerHTML = IDLE
+apply(); V = fitBox(B); apply()
+</script>
+</body>
+</html>
