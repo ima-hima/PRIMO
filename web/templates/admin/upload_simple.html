@@ -1,0 +1,17 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+{% if message %}
+<p class="{{ message_class }}">{{ message }}</p>
+{% endif %}
+<p>Upload a {{ spec.noun }} CSV to add or update {{ spec.label|lower }} in the database.</p>
+<p>Expected columns: <code>{{ expected }}</code></p>
+<p>Any other columns are ignored. A row with the id of an existing {{ spec.noun }} updates it; rows in the database that are not in the file are left alone.</p>
+<form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <p>
+        <label for="csv_file">CSV file:</label>
+        <input type="file" name="csv_file" id="csv_file" accept=".csv" />
+    </p>
+    <p><input type="submit" value="Upload and process" /></p>
+</form>
+{% endblock %}

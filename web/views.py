@@ -2,12 +2,14 @@ import csv as csv_mod
 import json
 import re
 import subprocess
+import sys
 import threading
 import uuid
 from csv import DictWriter
+from dataclasses import dataclass, field
 from datetime import datetime
 from os import mkdir, path, remove
-from typing import Any, Dict, List, Tuple, cast
+from typing import Any, Callable, Dict, List, Tuple, cast
 
 from django.apps import apps
 from django.conf import settings
@@ -35,6 +37,11 @@ from django.views.generic import TemplateView
 
 from .forms import EmailForm, LoginForm
 from .models import QueryWizardQuery
+
+_SCRIPTS_PATH = path.join(path.dirname(path.dirname(path.abspath(__file__))), "scripts")
+if _SCRIPTS_PATH not in sys.path:
+    sys.path.insert(0, _SCRIPTS_PATH)
+from csv_text import open_csv  # type: ignore[import-not-found]  # noqa: E402
 
 # from django_stubs_ext.db.models import TypedModelMeta
 
@@ -262,7 +269,17 @@ def download_success(request: HttpRequest) -> HttpResponse:
     return render(request, "web/download_success.jinja", {})
 
 
-BACKUP_TABLES = {"specimen", "session", "data_scalar", "locality", "country"}
+BACKUP_TABLES = {
+    "specimen",
+    "session",
+    "data_scalar",
+    "locality",
+    "country",
+    "institute",
+    "observer",
+    "taxon",
+    "variable",
+}
 UPLOAD_TABLES = {"session", "data_scalar"}
 
 # {restored_table: [(referencing_table, fk_col, id_col)]}
@@ -278,6 +295,14 @@ _RESTORE_FK_CHECKS: dict[str, list[tuple[str, str, str]]] = {
         ("data_3d", "session_id", "id"),
     ],
     "data_scalar": [],
+    "institute": [("specimen", "institute_id", "id")],
+    "observer": [("session", "observer_id", "id")],
+    "taxon": [("specimen", "taxon_id", "id")],
+    "variable": [
+        ("data_scalar", "variable_id", "id"),
+        ("data_3d", "variable_id", "id"),
+        ("bodypart_variable", "variable_id", "id"),
+    ],
 }
 
 
@@ -533,6 +558,7 @@ def _preview_counts_via_db(
     compare_cols: list[str],
     csv_rows: list[dict],
     batch: int = 500,
+    zero_is_none: tuple[str, ...] = (),
 ) -> tuple[int, int]:
     """
     Count true inserts and actual-change updates by comparing CSV rows against
@@ -568,6 +594,8 @@ def _preview_counts_via_db(
             csv = csv_by_id[str(db["id"])]
             for col in compare_cols:
                 db_val = "" if db[col] is None else str(db[col]).strip()
+                if col in zero_is_none and db_val == "0":
+                    db_val = ""
                 csv_val = (csv.get(col) or "").strip()
                 if db_val != csv_val:
                     updates += 1
@@ -1050,7 +1078,7 @@ def _validate_locality_csv(csv_path: str) -> list[str]:
     seen_ids: set[str] = set()
     dup_ids: set[str] = set()
 
-    with open(csv_path, newline="", encoding="utf-8-sig") as f:
+    with open_csv(csv_path) as f:
         for i, row in enumerate(csv_mod.DictReader(f), start=2):
             if _is_empty_row(row):
                 continue
@@ -1080,7 +1108,7 @@ def _preview_locality_counts(csv_path: str) -> dict[str, int]:
         "longitude",
         "comments",
     ]
-    with open(csv_path, newline="", encoding="utf-8-sig") as f:
+    with open_csv(csv_path) as f:
         csv_rows = [
             {
                 "id": r["id"],
@@ -1150,7 +1178,7 @@ def _upsert_locality_data(csv_path: str) -> tuple[list[str], dict[str, int]]:
     errors: list[str] = []
     counts = {"localities_inserted": 0, "localities_updated": 0}
 
-    with open(csv_path, newline="", encoding="utf-8-sig") as f:
+    with open_csv(csv_path) as f:
         csv_rows = [r for r in csv_mod.DictReader(f) if not _is_empty_row(r)]
 
     all_ids = [r["id"] for r in csv_rows if r.get("id", "").strip()]
@@ -1290,12 +1318,12 @@ def _validate_country_csv(csv_path: str) -> list[str]:
     seen_ids: set[str] = set()
     dup_ids: set[str] = set()
 
-    with open(csv_path, newline="", encoding="utf-8-sig") as f:
+    with open_csv(csv_path) as f:
         for i, row in enumerate(csv_mod.DictReader(f), start=2):
             if _is_empty_row(row):
                 continue
             row_id = row.get("uniqueid", "").strip()
-            name = row.get("country name", "").strip()
+            name = (row.get("ctryname") or row.get("country name") or "").strip()
             if not row_id:
                 errors.append(f"Row {i}: missing uniqueid")
                 continue
@@ -1313,11 +1341,11 @@ def _validate_country_csv(csv_path: str) -> list[str]:
 
 def _preview_country_counts(csv_path: str) -> dict[str, int]:
     compare_cols = ["country_name", "comments"]
-    with open(csv_path, newline="", encoding="utf-8-sig") as f:
+    with open_csv(csv_path) as f:
         csv_rows = [
             {
                 "id": r["uniqueid"],
-                "country_name": r.get("country name", ""),
+                "country_name": r.get("ctryname") or r.get("country name") or "",
                 "comments": r.get("Comments", ""),
             }
             for r in csv_mod.DictReader(f)
@@ -1365,7 +1393,7 @@ def _upsert_country_data(csv_path: str) -> tuple[list[str], dict[str, int]]:
     errors: list[str] = []
     counts = {"countries_inserted": 0, "countries_updated": 0}
 
-    with open(csv_path, newline="", encoding="utf-8-sig") as f:
+    with open_csv(csv_path) as f:
         csv_rows = [r for r in csv_mod.DictReader(f) if not _is_empty_row(r)]
 
     all_ids = [r["uniqueid"] for r in csv_rows if r.get("uniqueid", "").strip()]
@@ -1398,7 +1426,9 @@ def _upsert_country_data(csv_path: str) -> tuple[list[str], dict[str, int]]:
                         """,
                         [
                             row_id,
-                            (row.get("country name") or "").strip(),
+                            (
+                                row.get("ctryname") or row.get("country name") or ""
+                            ).strip(),
                             (row.get("Comments") or "").strip(),
                         ],
                     )
@@ -1481,6 +1511,422 @@ def upload_country_csv(request: HttpRequest) -> HttpResponse:
     )
 
 
+@dataclass(frozen=True)
+class _SimpleUpload:
+    """
+    How to upload a CSV into one simple table: one row per record, an integer
+    id, and plain text or integer columns.
+    """
+
+    kind: str  # Job kind and URL name stem.
+    table: str
+    noun: str  # "institute"
+    label: str  # "Institutes"
+    id_headers: tuple[str, ...]  # CSV headers that may hold the id.
+    columns: dict[str, str]  # {database column: CSV header}
+    required: tuple[str, ...] = ()  # Database columns that can't be blank.
+    defaults: dict[str, str] = field(default_factory=dict)  # Used when blank.
+    max_length: dict[str, int] = field(default_factory=dict)
+    # Database columns that hold a whole number.
+    integers: tuple[str, ...] = ()
+    # Columns holding the id of another row of this table; each must exist.
+    self_references: tuple[str, ...] = ()
+    # Columns where blank, NULL and 0 all mean "none"; stored as NULL.
+    zero_is_none: tuple[str, ...] = ()
+    # Columns that are set only when a new row is inserted, never updated.
+    insert_only: dict[str, str] = field(default_factory=dict)
+    # Turn a CSV value into the stored value, or raise ValueError(reason).
+    converters: dict[str, Callable[[str], str]] = field(default_factory=dict)
+
+    @property
+    def url(self) -> str:
+        return f"/admin/upload/{self.kind}/"
+
+
+def _fossil_code(value: str) -> str:
+    """F is a fossil; E or blank is extant."""
+    code = value.strip().upper()
+    if code == "F":
+        return "1"
+    if code in ("E", ""):
+        return "2"
+    raise ValueError(f"fossil type {value!r} is not F or E")
+
+
+def _true_false(value: str) -> str:
+    code = value.strip().lower()
+    if code in ("true", "1"):
+        return "1"
+    if code in ("false", "0", ""):
+        return "0"
+    raise ValueError(f"{value!r} is not true or false")
+
+
+_INSTITUTE_UPLOAD = _SimpleUpload(
+    kind="institute",
+    table="institute",
+    noun="institute",
+    label="Institutes",
+    id_headers=("id", "uniqueid"),
+    columns={
+        "abbr": "instabbr",
+        "institute_name": "instname",
+        "institute_department": "instdept",
+        "locality_id": "locality_id",
+        "comments": "comments",
+    },
+    required=("institute_name",),
+    defaults={"locality_id": "10000"},
+    max_length={"abbr": 16, "institute_name": 255, "institute_department": 255},
+    integers=("locality_id",),
+)
+
+_OBSERVER_UPLOAD = _SimpleUpload(
+    kind="observer",
+    table="observer",
+    noun="observer",
+    label="Observers",
+    id_headers=("uniqueid", "id"),
+    columns={
+        "researcher_name": "name",
+        "initials": "initials",
+        "comments": "comments",
+    },
+    required=("researcher_name",),
+    max_length={"researcher_name": 255, "initials": 4},
+)
+
+_TAXON_UPLOAD = _SimpleUpload(
+    kind="taxon",
+    table="taxon",
+    noun="taxon",
+    label="Taxa",
+    id_headers=("id", "uniqueid"),
+    columns={
+        "parent_id": "taxon_id",
+        "taxonomic_rank_id": "rank_id",
+        "label": "taxoname",
+        "fossil_id": "E/F|ef",
+        "expand_in_tree": "exp",
+        "comments": "comments",
+    },
+    required=("label", "taxonomic_rank_id"),
+    defaults={"parent_id": "0"},  # 0 means no parent.
+    max_length={"label": 255},
+    integers=("parent_id", "taxonomic_rank_id"),
+    self_references=("parent_id",),
+    converters={"fossil_id": _fossil_code, "expand_in_tree": _true_false},
+    insert_only={"tree_root": "0"},  # Which taxon is the tree root is not in the CSV.
+)
+
+_VARIABLE_UPLOAD = _SimpleUpload(
+    kind="variable",
+    table="variable",
+    noun="variable",
+    label="Variables",
+    id_headers=("id", "uniqueid"),
+    columns={
+        "label": "Label",
+        "variable_name": "Name",
+        "laterality_id": "Laterali_id",
+        "datatype_id": "datatype_id",
+        "paired_with_id": "paired",
+        "comments": "Comments",
+    },
+    required=("label", "laterality_id"),
+    max_length={"label": 32, "variable_name": 255},
+    integers=("laterality_id", "datatype_id", "paired_with_id"),
+    self_references=("paired_with_id",),
+    zero_is_none=("paired_with_id",),
+)
+
+_SIMPLE_UPLOADS = {
+    u.kind: u
+    for u in (_INSTITUTE_UPLOAD, _OBSERVER_UPLOAD, _TAXON_UPLOAD, _VARIABLE_UPLOAD)
+}
+
+
+def _cell(raw: dict, header: str) -> str:
+    """The stripped value under the header, or under any "A|B" alternative."""
+    for name in header.split("|"):
+        value = (raw.get(name) or "").strip()
+        if value:
+            return value
+    return ""
+
+
+def _head(spec: _SimpleUpload, col: str) -> str:
+    """The column's main CSV header, for messages."""
+    return spec.columns[col].split("|")[0]
+
+
+def _simple_id(spec: _SimpleUpload, raw: dict) -> str:
+    for header in spec.id_headers:
+        value = (raw.get(header) or "").strip()
+        if value:
+            return value
+    return ""
+
+
+def _read_simple_csv(spec: _SimpleUpload, csv_path: str) -> list[dict]:
+    """Return the CSV's rows that have an id, keyed by database column."""
+    rows = []
+    with open_csv(csv_path) as f:
+        for raw in csv_mod.DictReader(f):
+            row_id = _simple_id(spec, raw)
+            if _is_empty_row(raw) or not row_id:
+                continue
+            row = {"id": row_id}
+            for col, header in spec.columns.items():
+                value = _cell(raw, header)
+                if col in spec.zero_is_none and value == "0":
+                    value = ""
+                value = value or spec.defaults.get(col, "")
+                if col in spec.converters:
+                    try:
+                        value = spec.converters[col](value)
+                    except ValueError:
+                        pass  # Reported by _validate_simple_csv.
+                row[col] = value
+            rows.append(row)
+    return rows
+
+
+def _validate_simple_csv(spec: _SimpleUpload, csv_path: str) -> list[str]:
+    errors: list[str] = []
+    seen_ids: set[str] = set()
+    dup_ids: set[str] = set()
+
+    with open_csv(csv_path) as f:
+        for i, raw in enumerate(csv_mod.DictReader(f), start=2):
+            if _is_empty_row(raw):
+                continue
+            row_id = _simple_id(spec, raw)
+            if not row_id:
+                errors.append(f"Row {i}: missing id")
+                continue
+            if not row_id.isdigit():
+                errors.append(f"Row {i}: id {row_id!r} is not a whole number")
+                continue
+            for col in spec.required:
+                if not _cell(raw, spec.columns[col]):
+                    errors.append(
+                        f"Row {i} (id={row_id}): missing {spec.noun} "
+                        f"{_head(spec, col)}"
+                    )
+            for col, limit in spec.max_length.items():
+                value = _cell(raw, spec.columns[col])
+                if len(value) > limit:
+                    errors.append(
+                        f"Row {i} (id={row_id}): {_head(spec, col)} is "
+                        f"{len(value)} characters; the limit is {limit}"
+                    )
+            for col in spec.integers:
+                value = _cell(raw, spec.columns[col])
+                if value and not value.isdigit():
+                    errors.append(
+                        f"Row {i} (id={row_id}): {_head(spec, col)} {value!r} "
+                        "is not a whole number"
+                    )
+            for col, convert in spec.converters.items():
+                try:
+                    convert(_cell(raw, spec.columns[col]))
+                except ValueError as e:
+                    errors.append(f"Row {i} (id={row_id}): {e}")
+            if row_id in seen_ids and row_id not in dup_ids:
+                errors.append(f"Repeated {spec.noun} id: {row_id}")
+                dup_ids.add(row_id)
+            seen_ids.add(row_id)
+
+    errors.extend(_check_self_references(spec, csv_path, seen_ids))
+    return errors
+
+
+def _check_self_references(
+    spec: _SimpleUpload, csv_path: str, file_ids: set[str]
+) -> list[str]:
+    """Each parent/partner id must belong to a row in the file or the database."""
+    if not spec.self_references:
+        return []
+    with connection.cursor() as cursor:
+        cursor.execute(f"SELECT id FROM {spec.table}")
+        known = file_ids | {str(r[0]) for r in cursor.fetchall()}
+    errors: list[str] = []
+    for row in _read_simple_csv(spec, csv_path):
+        for col in spec.self_references:
+            value = row[col]
+            if value and value != "0" and value not in known:
+                errors.append(
+                    f"{spec.noun.capitalize()} {row['id']}: {_head(spec, col)} "
+                    f"{value} is not the id of any {spec.noun}"
+                )
+    return errors
+
+
+def _preview_simple_counts(spec: _SimpleUpload, csv_path: str) -> dict[str, int]:
+    with connection.cursor() as cursor:
+        inserts, updates = _preview_counts_via_db(
+            cursor,
+            spec.table,
+            list(spec.columns),
+            _read_simple_csv(spec, csv_path),
+            zero_is_none=spec.zero_is_none,
+        )
+    return {"insert": inserts, "update": updates}
+
+
+def _upsert_simple_data(
+    spec: _SimpleUpload, csv_path: str
+) -> tuple[list[str], dict[str, int]]:
+    errors: list[str] = []
+    counts = {"inserted": 0, "updated": 0}
+    rows = _read_simple_csv(spec, csv_path)
+    cols = list(spec.columns)
+    # Leave a value alone if it differs only by NULL vs. '' or outer spaces,
+    # so that the preview and the upload agree on what changes.
+    assignments = ", ".join(
+        (
+            f"{c} = IF(COALESCE(CAST(NULLIF({c}, 0) AS CHAR), '') = "
+            f"COALESCE(CAST(VALUES({c}) AS CHAR), ''), {c}, VALUES({c}))"
+            if c in spec.zero_is_none
+            else f"{c} = IF(BINARY TRIM(COALESCE({c}, '')) = "
+            f"BINARY COALESCE(VALUES({c}), ''), {c}, VALUES({c}))"
+        )
+        for c in cols
+    )
+    insert_cols = cols + list(spec.insert_only)
+    sql = (
+        f"INSERT INTO {spec.table} (id, {', '.join(insert_cols)}) "
+        f"VALUES ({', '.join(['%s'] * (len(insert_cols) + 1))}) "
+        f"ON DUPLICATE KEY UPDATE {assignments}"
+    )
+
+    with connection.cursor() as cursor:
+        existing_ids: set[str] = set()
+        ids = [r["id"] for r in rows]
+        for i in range(0, len(ids), 500):
+            chunk = ids[i : i + 500]
+            fmt = ",".join(["%s"] * len(chunk))
+            cursor.execute(f"SELECT id FROM {spec.table} WHERE id IN ({fmt})", chunk)
+            existing_ids.update(str(r[0]) for r in cursor.fetchall())
+
+        for row in rows:
+            try:
+                with transaction.atomic():
+                    cursor.execute(
+                        sql,
+                        [row["id"]]
+                        + [row[c] or None for c in cols]
+                        + list(spec.insert_only.values()),
+                    )
+                    rc = cursor.rowcount
+                if row["id"] not in existing_ids:
+                    counts["inserted"] += 1
+                elif rc == 2:
+                    counts["updated"] += 1
+            except Exception as e:
+                errors.append(
+                    f"Failed to insert {spec.noun} {row['id']}: "
+                    f"{_format_db_error(e, row)}"
+                )
+
+    return errors, counts
+
+
+def _upload_simple_csv(request: HttpRequest, spec: _SimpleUpload) -> HttpResponse:
+    message = None
+    message_class = "success"
+    if request.method == "POST":
+        csv_file = request.FILES.get("csv_file")
+        if not csv_file:
+            message = "No file selected."
+            message_class = "errornote"
+        elif not csv_file.name or not csv_file.name.endswith(".csv"):
+            message = "File must be a CSV."
+            message_class = "errornote"
+        else:
+            filename: str = csv_file.name
+            tmp_path = path.join(settings.DOWNLOAD_ROOT, filename)
+            job = {
+                "filename": filename,
+                "kind": spec.kind,
+                "label": spec.label,
+                "noun": spec.noun,
+                "upload_url": spec.url,
+            }
+            try:
+                with open(tmp_path, "wb") as f:
+                    for chunk in csv_file.chunks():
+                        f.write(chunk)
+                validation_errors = _validate_simple_csv(spec, tmp_path)
+                job_id = str(uuid.uuid4())
+                if validation_errors:
+                    try:
+                        remove(tmp_path)
+                    except OSError:
+                        pass
+                    _write_job(
+                        job_id,
+                        {
+                            **job,
+                            "done": True,
+                            "success": False,
+                            "errors": validation_errors[:_MAX_ERRORS],
+                            "truncated": len(validation_errors) > _MAX_ERRORS,
+                            "total_errors": len(validation_errors),
+                        },
+                    )
+                else:
+                    _write_job(
+                        job_id,
+                        {
+                            **job,
+                            "done": True,
+                            "success": True,
+                            "errors": [],
+                            "preview": _preview_simple_counts(spec, tmp_path),
+                            "simple_path": tmp_path,
+                        },
+                    )
+                return redirect(f"/admin/upload/status/{job_id}/")
+            except Exception as e:
+                message = f"Upload failed: {e}"
+                message_class = "errornote"
+    return render(
+        request,
+        "admin/upload_simple.html",
+        {
+            "message": message,
+            "message_class": message_class,
+            "title": f"Upload {spec.noun.capitalize()} CSV",
+            "spec": spec,
+            "expected": ", ".join(
+                [spec.id_headers[0]] + [h.split("|")[0] for h in spec.columns.values()]
+            ),
+        },
+    )
+
+
+@staff_member_required
+def upload_institute_csv(request: HttpRequest) -> HttpResponse:
+    return _upload_simple_csv(request, _INSTITUTE_UPLOAD)
+
+
+@staff_member_required
+def upload_observer_csv(request: HttpRequest) -> HttpResponse:
+    return _upload_simple_csv(request, _OBSERVER_UPLOAD)
+
+
+@staff_member_required
+def upload_taxon_csv(request: HttpRequest) -> HttpResponse:
+    return _upload_simple_csv(request, _TAXON_UPLOAD)
+
+
+@staff_member_required
+def upload_variable_csv(request: HttpRequest) -> HttpResponse:
+    return _upload_simple_csv(request, _VARIABLE_UPLOAD)
+
+
 @staff_member_required
 def upload_csv(request: HttpRequest) -> HttpResponse:
     message = None
@@ -1543,6 +1989,7 @@ def upload_status(request: HttpRequest, job_id: str) -> HttpResponse:
                 "specimen_path",
                 "locality_path",
                 "country_path",
+                "simple_path",
             ):
                 p = job.get(key)
                 if p:
@@ -1563,6 +2010,7 @@ def upload_status(request: HttpRequest, job_id: str) -> HttpResponse:
                     "specimen_path",
                     "locality_path",
                     "country_path",
+                    "simple_path",
                 )
             )
             if has_pending:
@@ -1572,6 +2020,8 @@ def upload_status(request: HttpRequest, job_id: str) -> HttpResponse:
                     url = "/admin/upload/locality/"
                 elif kind == "country":
                     url = "/admin/upload/country/"
+                elif kind in _SIMPLE_UPLOADS:
+                    url = _SIMPLE_UPLOADS[kind].url
                 else:
                     url = "/admin/upload/"
             else:
@@ -1600,6 +2050,15 @@ def upload_status(request: HttpRequest, job_id: str) -> HttpResponse:
                     remove(country_path)
                 except OSError:
                     pass
+            elif kind in _SIMPLE_UPLOADS:
+                simple_path = job.get("simple_path", "")
+                upsert_errors, counts = _upsert_simple_data(
+                    _SIMPLE_UPLOADS[kind], simple_path
+                )
+                try:
+                    remove(simple_path)
+                except OSError:
+                    pass
             else:
                 sess_path = job.get("sess_path", "")
                 scalar_path = job.get("scalar_path", "")
@@ -1621,6 +2080,9 @@ def upload_status(request: HttpRequest, job_id: str) -> HttpResponse:
                 "counts": counts,
                 "filename": job.get("filename", ""),
                 "kind": kind,
+                "label": job.get("label", ""),
+                "noun": job.get("noun", ""),
+                "upload_url": job.get("upload_url", ""),
                 "confirmed": True,
             }
             _write_job(job_id, confirmed_job)
@@ -1657,6 +2119,8 @@ def upload_status(request: HttpRequest, job_id: str) -> HttpResponse:
             tables = ["locality"]
         elif kind == "country":
             tables = ["country"]
+        elif kind in _SIMPLE_UPLOADS:
+            tables = [_SIMPLE_UPLOADS[kind].table]
         else:
             tables = ["session", "data_scalar"]
         backups = _get_backups()
