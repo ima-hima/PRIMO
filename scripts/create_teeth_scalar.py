@@ -57,6 +57,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 import variables as v
+from csv_text import open_csv
 
 
 def process_teeth(
@@ -69,7 +70,7 @@ def process_teeth(
     """Read a teeth CSV and write session and scalar output CSVs."""
     entries: defaultdict[Any, Any] = defaultdict(dict)
 
-    with open(teeth_path, "r", encoding="utf-8-sig") as f:
+    with open_csv(str(teeth_path)) as f:
         rows = DictReader(f, delimiter=",", quotechar='"')
 
         # Identify measurement columns: everything between group_id and COMMENT.

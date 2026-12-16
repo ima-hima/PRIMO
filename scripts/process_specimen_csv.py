@@ -17,6 +17,8 @@ import argparse
 from csv import DictReader, DictWriter
 from typing import TextIO
 
+from csv_text import open_csv
+
 _TYPE_LOOKUP = {
     "1": "1",
     "2": "2",
@@ -60,7 +62,7 @@ def process_specimens(in_path: str, out: TextIO, error_out: TextIO) -> int:
     writer.writeheader()
     count = 0
 
-    with open(in_path, encoding="utf-8-sig") as f:
+    with open_csv(in_path) as f:
         for raw in DictReader(f):
             row = {k: v.strip() for k, v in raw.items()}
             uid = row["id"]

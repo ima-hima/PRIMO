@@ -23,6 +23,22 @@ urlpatterns = [
     ),
     path("admin/upload/country/", views.upload_country_csv, name="upload_country_csv"),
     path(
+        "admin/upload/institute/",
+        views.upload_institute_csv,
+        name="upload_institute_csv",
+    ),
+    path(
+        "admin/upload/observer/",
+        views.upload_observer_csv,
+        name="upload_observer_csv",
+    ),
+    path("admin/upload/taxon/", views.upload_taxon_csv, name="upload_taxon_csv"),
+    path(
+        "admin/upload/variable/",
+        views.upload_variable_csv,
+        name="upload_variable_csv",
+    ),
+    path(
         "admin/upload/status/<str:job_id>/", views.upload_status, name="upload_status"
     ),
     path("admin/restore/", views.restore_table, name="restore_table"),
