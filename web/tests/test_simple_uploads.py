@@ -12,6 +12,7 @@ from web.views import (  # type: ignore[attr-defined]
     _preview_simple_counts,
     _upsert_simple_data,
     _validate_country_csv,
+    _validate_locality_csv,
     _validate_simple_csv,
 )
 
@@ -492,3 +493,25 @@ class HeaderAliasTest(_NoForeignKeysTestCase):
                 {"countries_insert": 1, "countries_update": 0},
                 header,
             )
+
+
+class LocalityCountryIdValidationTest(SimpleTestCase):
+    HEADER = "id,locality_name,Loctype,cont,latitude,longitud,countryID,comments\n"
+
+    def test_non_numeric_country_id_is_reported_with_row(self) -> None:
+        text = self.HEADER + "1,Ok,,1,,,89,\n768,Voigtstedt,,1,,,`,\n"
+        self.assertEqual(
+            _validate_locality_csv(_path(text)),
+            ["Row 3 (id=768): countryID '`' is not a number"],
+        )
+
+    def test_non_numeric_continent_is_reported(self) -> None:
+        text = self.HEADER + "5,Place,,x,,,89,\n"
+        self.assertEqual(
+            _validate_locality_csv(_path(text)),
+            ["Row 2 (id=5): cont 'x' is not a number"],
+        )
+
+    def test_numeric_and_blank_country_ids_pass(self) -> None:
+        text = self.HEADER + "1,A,,1,,,89,\n2,B,,1,,,,\n"
+        self.assertEqual(_validate_locality_csv(_path(text)), [])

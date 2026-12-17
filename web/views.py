@@ -1089,6 +1089,12 @@ def _validate_locality_csv(csv_path: str) -> list[str]:
                 continue
             if not name:
                 errors.append(f"Row {i} (id={row_id}): missing locality_name")
+            for header in ("countryID", "cont"):
+                value = (row.get(header) or "").strip()
+                if value and not value.isdecimal():
+                    errors.append(
+                        f"Row {i} (id={row_id}): {header} {value!r} is not a number"
+                    )
             if row_id in seen_ids:
                 if row_id not in dup_ids:
                     errors.append(f"Repeated locality id: {row_id}")
@@ -1237,7 +1243,10 @@ def _upsert_locality_data(csv_path: str) -> tuple[list[str], dict[str, int]]:
                 if fk_col and ref_table:
                     col = fk_col.group(1)
                     tbl = ref_table.group(1)
-                    val = row.get(col, "?")
+                    header = {"country_id": "countryID", "continent_id": "cont"}.get(
+                        col, col
+                    )
+                    val = row.get(header, "?")
                     friendly = f"No {tbl} with id {val} exists."
                 else:
                     friendly = msg
