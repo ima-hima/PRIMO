@@ -502,14 +502,21 @@ class LocalityCountryIdValidationTest(SimpleTestCase):
         text = self.HEADER + "1,Ok,,1,,,89,\n768,Voigtstedt,,1,,,`,\n"
         self.assertEqual(
             _validate_locality_csv(_path(text)),
-            ["Row 3 (id=768): countryID '`' is not a number"],
+            ["Row 3 (Voigtstedt): countryID '`' is not a number"],
         )
 
     def test_non_numeric_continent_is_reported(self) -> None:
         text = self.HEADER + "5,Place,,x,,,89,\n"
         self.assertEqual(
             _validate_locality_csv(_path(text)),
-            ["Row 2 (id=5): cont 'x' is not a number"],
+            ["Row 2 (Place): cont 'x' is not a number"],
+        )
+
+    def test_unnamed_row_falls_back_to_id(self) -> None:
+        text = self.HEADER + "7,,,1,,,x,\n"
+        self.assertIn(
+            "Row 2 (id=7): countryID 'x' is not a number",
+            _validate_locality_csv(_path(text)),
         )
 
     def test_numeric_and_blank_country_ids_pass(self) -> None:

@@ -1093,7 +1093,8 @@ def _validate_locality_csv(csv_path: str) -> list[str]:
                 value = (row.get(header) or "").strip()
                 if value and not value.isdecimal():
                     errors.append(
-                        f"Row {i} (id={row_id}): {header} {value!r} is not a number"
+                        f"Row {i} ({name or 'id=' + row_id}): "
+                        f"{header} {value!r} is not a number"
                     )
             if row_id in seen_ids:
                 if row_id not in dup_ids:
