@@ -88,6 +88,16 @@ class ProcessTeethOutputTest(SimpleTestCase):
         self.assertIn("99,1,225,12.3", scalar_rows)  # UI1W
         self.assertIn("99,1,227,8.7", scalar_rows)  # UI1L
 
+    def test_values_under_unnamed_header_columns_are_kept(self) -> None:
+        """Some headings span several columns, leaving the header cells blank."""
+        # 02UPR: m3=UP3WS(243), m4=UP4WS(252); both sit under blank headers.
+        csv = _make_csv(_blank_row(uid="10", tooth="02UPR", m3="7", m4="8"))
+        _, scalar, errors = self._run(csv)
+        self.assertEqual(errors, "")
+        scalar_rows = scalar.splitlines()
+        self.assertIn("10,1,243,7", scalar_rows)
+        self.assertIn("10,1,252,8", scalar_rows)
+
     def test_golden_path_two_specimens(self) -> None:
         """Two specimens produce two session rows with distinct session ids."""
         # 02UPR: m1=UP3WG(242), m2=UP4WG(251)
