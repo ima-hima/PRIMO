@@ -74,7 +74,12 @@ def process_teeth(
         rows = DictReader(f, delimiter=",", quotechar='"')
 
         # Identify measurement columns: everything between group_id and COMMENT.
-        fieldnames = list(rows.fieldnames or [])
+        # Some headings span several columns, leaving header cells blank. Name
+        # those, or DictReader keeps only one value for all of them.
+        fieldnames = [
+            name or f"unnamed_{i}" for i, name in enumerate(rows.fieldnames or [])
+        ]
+        rows.fieldnames = fieldnames
         start = fieldnames.index("UMXTOOTH") + 1
         end = fieldnames.index("COMMENT")
         measurement_cols = fieldnames[start:end]
