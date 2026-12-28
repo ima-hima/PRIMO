@@ -289,12 +289,13 @@ class UploadStatusIdListTest(TestCase):
             reverse("upload_status", kwargs={"job_id": "idlisttest"})
         ).content.decode()
 
-    def test_long_list_shows_first_25_and_the_rest_in_details(self) -> None:
+    def test_long_list_shows_first_25_and_the_entire_list_in_details(self) -> None:
         html = self._page([str(1000 + i) for i in range(40)])
         head, _, rest = html.partition("<details>")
         self.assertIn("1024", head)
         self.assertNotIn("1025", head)
-        self.assertIn("Show the other 15", rest)
+        self.assertIn("15 more. Show the entire list.", rest)
+        self.assertIn("1000", rest)  # the entire list, not just the rest
         self.assertIn("1039", rest)
 
     def test_short_list_has_no_details(self) -> None:
