@@ -3,7 +3,6 @@ web/templates/
 
 # Vendored third-party code
 web/static/primo/js/tablesorter-master/
-web/static/primo/js/nlstree/
 web/static/primo/js/jquery*
 node_modules/
 package-lock.json

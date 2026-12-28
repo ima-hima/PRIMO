@@ -16,7 +16,7 @@ class UserProfile(models.Model):
 class Bodypart(models.Model):
     """
     Bodyparts, including information on where it fits in the tree
-    generated in the front end by nlstree.
+    rendered in the front end by React.
     """
 
     label = models.CharField(verbose_name="Bodypart name", max_length=191, unique=True)
