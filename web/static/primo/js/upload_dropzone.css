@@ -3,14 +3,20 @@
   min-width: 24em;
   padding: 1.2em 1.6em;
   margin: 0.4em 0;
-  border: 2px dashed #999;
+  border: 2px dashed var(--border-color, #999);
   border-radius: 6px;
-  background: #fafafa;
+  background: var(--darkened-bg, #f8f8f8);
+  color: var(--body-fg, #333);
+}
+
+.dropzone-hint {
+  color: var(--body-fg, #333);
+  font-weight: bold;
 }
 
 .dropzone-active {
   border-color: #2a6fb0;
-  background: #e8f1fa;
+  background: rgba(42, 111, 176, 0.18);
 }
 
 .dropzone-status {
@@ -19,5 +25,5 @@
 }
 
 .dropzone-error {
-  color: #b00020;
+  color: var(--error-fg, #ba2121);
 }
