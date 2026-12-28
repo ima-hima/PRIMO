@@ -1140,7 +1140,7 @@ def _run_script(job_id: str, table: str, csv_path: str, filename: str) -> None:
                 "missing_specimens": missing,
                 "total_missing": len(missing),
                 "skipped_session_ids": skipped,
-                "dropped_specimens": dropped[:25],
+                "dropped_specimens": dropped,
                 "total_dropped": len(dropped),
                 "sess_path": sess_path,
                 "scalar_path": scalar_path,

@@ -45,8 +45,7 @@ Countries updated: {{ job.counts.countries_updated }}{% endif %}{% if job.label 
     <p class="errornote">This replaces ALL existing teeth data with the contents of this file. Skull data is not touched.</p>
     {% if job.dropped_specimens %}
     <p class="errornote">{{ job.total_dropped }} specimen(s) with teeth data in the database are not in this file, so their teeth data will be deleted:</p>
-    <pre>{% for id in job.dropped_specimens %}{{ id }}
-{% endfor %}{% if job.total_dropped > job.dropped_specimens|length %}… and {{ job.total_dropped|add:"-25" }} more{% endif %}</pre>
+    {% include "admin/_id_list.html" with ids=job.dropped_specimens %}
     {% endif %}
     {% endif %}
     <pre>{% if p.sessions_insert is not None %}Sessions to delete: {{ p.sessions_delete }}

@@ -256,3 +256,48 @@ class TeethReferenceErrorsTest(TeethDatabaseTestCase):
     def test_blank_observer_is_not_an_error(self) -> None:
         sess, scalar = _files(["1,,2,100,,,,teeth"], [])
         self.assertEqual(_teeth_reference_errors(sess, scalar), [])
+
+
+class UploadStatusIdListTest(TestCase):
+    def _page(self, dropped: list[str]) -> str:
+        from django.contrib.auth.models import User
+        from django.urls import reverse
+
+        from web.views import _write_job  # type: ignore[attr-defined]
+
+        user = User.objects.create_user("ids_staff", password="pw", is_staff=True)
+        self.client.force_login(user)
+        _write_job(
+            "idlisttest",
+            {
+                "done": True,
+                "success": True,
+                "errors": [],
+                "preview": {
+                    "sessions_delete": 1,
+                    "scalars_delete": 1,
+                    "sessions_insert": 1,
+                    "scalars_insert": 1,
+                },
+                "dropped_specimens": dropped,
+                "total_dropped": len(dropped),
+                "filename": "t.csv",
+                "kind": "teeth",
+            },
+        )
+        return self.client.get(
+            reverse("upload_status", kwargs={"job_id": "idlisttest"})
+        ).content.decode()
+
+    def test_long_list_shows_first_25_and_the_rest_in_details(self) -> None:
+        html = self._page([str(1000 + i) for i in range(40)])
+        head, _, rest = html.partition("<details>")
+        self.assertIn("1024", head)
+        self.assertNotIn("1025", head)
+        self.assertIn("Show the other 15", rest)
+        self.assertIn("1039", rest)
+
+    def test_short_list_has_no_details(self) -> None:
+        html = self._page([str(1000 + i) for i in range(10)])
+        self.assertIn("1009", html)
+        self.assertNotIn("<details>", html)
