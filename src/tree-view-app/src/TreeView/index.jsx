@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from "react";
-import { FaChevronDown, FaChevronRight } from 'react-icons/fa';
+import { FaChevronDown, FaChevronRight } from "react-icons/fa";
 import { getAllLeafDescendantIds } from "./treeUtils";
 import "./styles.css";
 
 function hasSelectedDescendant(node, selected) {
   return (node.children || []).some(
-    child => selected[child.id] || hasSelectedDescendant(child, selected)
+    (child) => selected[child.id] || hasSelectedDescendant(child, selected),
   );
 }
 
 function TreeNode({ taxon, selected, onSelect, expandAll = false }) {
   const hasChildren = taxon.children?.length > 0;
   const [expanded, setExpanded] = useState(
-    taxon.expand_in_tree || (hasChildren && hasSelectedDescendant(taxon, selected))
+    taxon.expand_in_tree ||
+      (hasChildren && hasSelectedDescendant(taxon, selected)),
   );
   const [expandAllChildren, setExpandAllChildren] = useState(false);
   const checkboxRef = useRef(null);
@@ -27,9 +28,12 @@ function TreeNode({ taxon, selected, onSelect, expandAll = false }) {
   // For non-leaf nodes, derive checked/indeterminate from leaf descendants only.
   // This prevents stale selected[non_leaf_id] values from corrupting ancestor state.
   const leafDescendantIds = hasChildren ? getAllLeafDescendantIds(taxon) : [];
-  const checkedLeafCount = leafDescendantIds.filter(id => selected[id]).length;
+  const checkedLeafCount = leafDescendantIds.filter(
+    (id) => selected[id],
+  ).length;
   const isChecked = hasChildren
-    ? checkedLeafCount === leafDescendantIds.length && leafDescendantIds.length > 0
+    ? checkedLeafCount === leafDescendantIds.length &&
+      leafDescendantIds.length > 0
     : !!selected[taxon.id];
   const isIndeterminate = hasChildren && checkedLeafCount > 0 && !isChecked;
 
@@ -41,7 +45,7 @@ function TreeNode({ taxon, selected, onSelect, expandAll = false }) {
 
   const handleChange = (checked) => {
     if (hasChildren) {
-      leafDescendantIds.forEach(id => onSelect(id, checked));
+      leafDescendantIds.forEach((id) => onSelect(id, checked));
     } else {
       onSelect(taxon.id, checked);
     }
@@ -52,7 +56,7 @@ function TreeNode({ taxon, selected, onSelect, expandAll = false }) {
       setExpanded(true);
       setExpandAllChildren(true);
     } else {
-      setExpanded(prev => !prev);
+      setExpanded((prev) => !prev);
       setExpandAllChildren(false);
     }
   };
@@ -62,9 +66,11 @@ function TreeNode({ taxon, selected, onSelect, expandAll = false }) {
       <div className={`tree-node-row${hasChildren ? " has-children" : ""}`}>
         {hasChildren ? (
           <span className="clickable" onClick={handleToggle}>
-            {expanded
-              ? <FaChevronDown color="#006699" size={11} />
-              : <FaChevronRight color="#006699" size={11} />}
+            {expanded ? (
+              <FaChevronDown color="#006699" size={11} />
+            ) : (
+              <FaChevronRight color="#006699" size={11} />
+            )}
           </span>
         ) : (
           <span className="tree-node-spacer" />
@@ -75,14 +81,14 @@ function TreeNode({ taxon, selected, onSelect, expandAll = false }) {
             type="checkbox"
             checked={isChecked}
             onChange={(e) => handleChange(e.target.checked)}
-          />
-          {" "}{taxon.label}
+          />{" "}
+          {taxon.label}
         </label>
       </div>
 
       {expanded && hasChildren && (
         <div style={{ paddingLeft: 20 }}>
-          {taxon.children.map(child => (
+          {taxon.children.map((child) => (
             <TreeNode
               key={child.id}
               taxon={child}

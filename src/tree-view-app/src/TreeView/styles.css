@@ -3,11 +3,11 @@
   width: 350px;
 }
 
-.menu-item{
-    display: flex;
-    align-items: center;
-    gap: 3px;
-    color: #fff;
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: #fff;
 }
 
 .tree-node-row {
@@ -36,10 +36,10 @@
 }
 
 .menu-list-container {
-    list-style: none;
-    margin-top: 0px;
-    margin-bottom: 0px;
-    padding-left: 20px;
+  list-style: none;
+  margin-top: 0px;
+  margin-bottom: 0px;
+  padding-left: 20px;
 }
 
 li div {
