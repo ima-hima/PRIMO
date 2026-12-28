@@ -3,7 +3,7 @@
 {% if message %}
 <p class="{{ message_class }}">{{ message }}</p>
 {% endif %}
-<p>Upload a tooth scalar CSV to update the tooth and session tables.</p>
+<p>Upload a tooth scalar CSV. This <strong>replaces all existing tooth sessions and measurements</strong> with the contents of the file; skull data is not touched. You will see a preview before anything changes.</p>
 <form method="post" enctype="multipart/form-data">
     {% csrf_token %}
     <input type="hidden" name="table" value="session" />

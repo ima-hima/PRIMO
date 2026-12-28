@@ -36,8 +36,13 @@ Next, process each row from the file:
    table above).
 3. For each non-empty entry, find the variable's name (from type in
    column A and lookup table) to associate with the value.
-4. Creating a uniqueid and printing out for the scalar table:
-   uniqueid,sessionid,variableName,value
+4. Printing out for the scalar table: a running number (1, 2, 3...),
+   the session's number, the variable's id and the value.
+
+A session is one observer, in one group, measuring one specimen as an
+original or as a cast. The upload replaces all tooth data and all session
+ids are created anew, as the session table is just a cross table for measurements,
+specimens, and observers.
 
 
 Usage:
@@ -50,8 +55,8 @@ database.
 """
 
 import argparse
+import csv
 import os
-from collections import defaultdict
 from csv import DictReader
 from pathlib import Path
 from typing import Any, TextIO
@@ -67,8 +72,16 @@ def process_teeth(
     error_out: TextIO,
     verbose: int = 0,
 ) -> None:
-    """Read a teeth CSV and write session and scalar output CSVs."""
-    entries: defaultdict[Any, Any] = defaultdict(dict)
+    """
+    Read a teeth CSV and write session and scalar output CSVs.
+
+    A session is one observer, in one group, measuring one specimen as an
+    original or a cast. Sessions and measurements are numbered 1, 2, 3... in
+    the order they appear; the upload replaces all teeth data, so the numbers
+    only have to link measurements to their session.
+    """
+    entries: dict[tuple, dict[str, Any]] = {}
+    duplicate_teeth: set = set()
 
     with open_csv(str(teeth_path)) as f:
         rows = DictReader(f, delimiter=",", quotechar='"')
@@ -84,12 +97,6 @@ def process_teeth(
         end = fieldnames.index("COMMENT")
         measurement_cols = fieldnames[start:end]
 
-        scalar_out.write("id,session_id,variable_id,value\n")
-        session_id = 0
-        prev_session_id = 0
-        cur_uid: Any = -1
-        cur_observer: Any = -1
-        duplicate_teeth: set = set()
         for row in rows:
             if verbose > 3:
                 print(f"line: {row}")
@@ -100,33 +107,27 @@ def process_teeth(
                     # Mostly Excel adding blank rows at the end.
                     continue
                 error_out.write(f"unique_id missing: {row}\n")
-            if unique_id != cur_uid:
-                cur_uid = unique_id
-                prev_session_id = session_id
-                session_id += 1
-                entries[unique_id]["session"] = session_id
-            elif prev_session_id == session_id and cur_observer != row["observer_id"]:
-                error_out.write(
-                    "Warning: observer changed but session didn't: "
-                    f"unique_id: {row['id']} hypocode: {row['hypocode']}\n"
-                )
-            cur_observer = row["observer_id"]
-            entries[unique_id]["hypocode"] = row["hypocode"]
-            entries[unique_id]["group_id"] = row["group_id"]
-            entries[unique_id]["observer"] = row["observer_id"]
-            if "comments" not in entries[unique_id]:
-                entries[unique_id]["comments"] = ""
+            # Casts are 2 and originals are 1.
+            original = 2 if row["cast?"] == "cast" else 1
+            key = (unique_id, row["observer_id"], row["group_id"], original)
+            if key not in entries:
+                entries[key] = {
+                    "session": len(entries) + 1,
+                    "specimen": unique_id,
+                    "observer": row["observer_id"],
+                    "group_id": row["group_id"],
+                    "original": original,
+                    "hypocode": row["hypocode"],
+                    "comments": "",
+                    "values": {},
+                }
+            entry = entries[key]
+            entry["hypocode"] = row["hypocode"]
             if row["COMMENT"]:
-                entries[unique_id]["comments"] += row["COMMENT"]
-            if row["cast?"] == "cast":
-                entries[unique_id]["original"] = 2
-            else:
-                entries[unique_id]["original"] = 1
-            if "values" not in entries[unique_id]:
-                entries[unique_id]["values"] = {}
+                entry["comments"] += row["COMMENT"]
             tooth_name = row["tooth_id"].strip()
             if tooth_name.endswith("X"):
-                unknown_teeth(tooth_name, unique_id, row, entries, error_out)
+                unknown_teeth(tooth_name, unique_id, row, entry, error_out)
             for num, col in enumerate(measurement_cols, start=1):
                 cell = row.get(col, "")
                 if cell:
@@ -139,9 +140,9 @@ def process_teeth(
                         )
                         break
                     if variable_name:
-                        if variable_name in entries[unique_id]["values"]:
+                        if variable_name in entry["values"]:
                             duplicate_teeth.add(unique_id)
-                        entries[unique_id]["values"][variable_name] = cell
+                        entry["values"][variable_name] = cell
                     else:
                         error_out.write(
                             "Warning: data entry with a value where "
@@ -150,51 +151,60 @@ def process_teeth(
                             f"tooth: {row['tooth_id']}"
                             f"    value: {cell}\n"
                         )
-        if duplicate_teeth:
-            count = len(duplicate_teeth)
-            error_out.write(
-                "Error: the following "
-                f"{'tooth has' if count == 1 else f'{count} teeth have'} "
-                "duplicate lines:\n"
-            )
-            for tooth in sorted(duplicate_teeth):
-                error_out.write(f" {tooth}\n")
-
-    session_out.write(
-        "id,observer_id,group_id,specimen_id,"
-        "original_id,protocol_id,comments,filename\n"
-    )
-    for uid in sorted(entries.keys()):
-        if verbose > 2:
-            try:
-                print(
-                    f"{entries[uid]['hypocode']} group {entries[uid]['group_id']} "
-                    f"has {len(entries[uid]['values'])} measurements and is "
-                    f"assigned the uniqueid {uid}."
-                )
-            except Exception as e:
-                print(f"{e}, {uid}\n")
-        session_out.write(
-            f"{entries[uid]['session']},"
-            f"{entries[uid]['observer']},"
-            f"{entries[uid]['group_id']},"
-            f"{uid},"
-            f"{entries[uid]['original']},"
-            "5,"
-            f"{entries[uid]['comments']},"
-            "teeth\n"
+    if duplicate_teeth:
+        count = len(duplicate_teeth)
+        error_out.write(
+            "Error: the following "
+            f"{'tooth has' if count == 1 else f'{count} teeth have'} "
+            "duplicate lines:\n"
         )
-        for variable_name in entries[uid]["values"]:
-            scalar_out.write(
-                f"{uid},"
-                f"{entries[uid]['session']},"
-                f"{v.variable_ids[variable_name]},"
-                f"{entries[uid]['values'][variable_name]}\n"
+        for tooth in sorted(duplicate_teeth):
+            error_out.write(f" {tooth}\n")
+
+    sessions = csv.writer(session_out, lineterminator="\n")
+    scalars = csv.writer(scalar_out, lineterminator="\n")
+    sessions.writerow(
+        [
+            "id",
+            "observer_id",
+            "group_id",
+            "specimen_id",
+            "original_id",
+            "protocol_id",
+            "comments",
+            "filename",
+        ]
+    )
+    scalars.writerow(["id", "session_id", "variable_id", "value"])
+    scalar_id = 0
+    for entry in entries.values():
+        if verbose > 2:
+            print(
+                f"{entry['hypocode']} group {entry['group_id']} "
+                f"has {len(entry['values'])} measurements and is "
+                f"assigned the session {entry['session']}."
+            )
+        sessions.writerow(
+            [
+                entry["session"],
+                entry["observer"],
+                entry["group_id"],
+                entry["specimen"],
+                entry["original"],
+                5,
+                entry["comments"],
+                "teeth",
+            ]
+        )
+        for variable_name, value in entry["values"].items():
+            scalar_id += 1
+            scalars.writerow(
+                [scalar_id, entry["session"], v.variable_ids[variable_name], value]
             )
 
 
 def unknown_teeth(
-    tooth_name: str, unique_id: str, row: dict, entries: dict, error_out: TextIO
+    tooth_name: str, unique_id: str, row: dict, entry: dict, error_out: TextIO
 ) -> None:
     """
     Deal with teeth whose position is unknown, but have good guesses.
@@ -204,7 +214,7 @@ def unknown_teeth(
     """
     if tooth_name.endswith("UMX"):
         try:
-            entries[unique_id]["comments"] += f" {v.UMXTOOTH[row['UMXTOOTH']]}"
+            entry["comments"] += f" {v.UMXTOOTH[row['UMXTOOTH']]}"
         except Exception as e:
             if str(e) != "''" and str(e) != "'0'":
                 error_out.write(
@@ -212,10 +222,10 @@ def unknown_teeth(
                     f"in XTOOTH column. unique id: {unique_id}. "
                     'A value of "upper molar position uncertain" was output.\n'
                 )
-            entries[unique_id]["comments"] += f" {v.UMXTOOTH['9']}"
+            entry["comments"] += f" {v.UMXTOOTH['9']}"
     elif tooth_name.endswith("UPX"):
         try:
-            entries[unique_id]["comments"] += f" {v.UPXTOOTH[row['UMXTOOTH']]}"
+            entry["comments"] += f" {v.UPXTOOTH[row['UMXTOOTH']]}"
         except Exception as e:
             if str(e) != "''" and str(e) != "'0'":
                 error_out.write(
@@ -223,10 +233,10 @@ def unknown_teeth(
                     f"in XTOOTH column. unique id: {unique_id}. "
                     'A value of "upper premolar position uncertain" was output.\n'
                 )
-            entries[unique_id]["comments"] += f" {v.UPXTOOTH['9']}"
+            entry["comments"] += f" {v.UPXTOOTH['9']}"
     elif tooth_name.endswith("LMX"):
         try:
-            entries[unique_id]["comments"] += f" {v.LMXTOOTH[row['UMXTOOTH']]}"
+            entry["comments"] += f" {v.LMXTOOTH[row['UMXTOOTH']]}"
         except Exception as e:
             if str(e) != "''" and str(e) != "'0'":
                 error_out.write(
@@ -234,7 +244,7 @@ def unknown_teeth(
                     f"in XTOOTH column. unique id: {unique_id}. "
                     'A value of "lower molar position uncertain" was output.\n'
                 )
-            entries[unique_id]["comments"] += f" {v.LMXTOOTH['9']}"
+            entry["comments"] += f" {v.LMXTOOTH['9']}"
 
 
 def main() -> None:
