@@ -59,11 +59,12 @@ class Captive(models.Model):
         ("captive", "Captive"),
         ("wild-caught", "Wild-caught"),
         ("probably captive", "Probably Captive"),
+        ("wild-caught/fossil", "Wild-caught/fossil"),
         ("unknown", "Unknown"),
     )
     captive_or_wild = models.CharField(
         verbose_name="Captive or wild-caught",
-        max_length=16,
+        max_length=32,
         blank=True,
         choices=CHOICES,
         default="unknown",

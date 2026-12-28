@@ -9,7 +9,7 @@ import web.models as m
 
 class ModelStrTest(TestCase):
     def test_original_string(self) -> None:
-        original = m.Original.objects.create(original_or_cast="cast")
+        original, _ = m.Original.objects.get_or_create(original_or_cast="cast")
         assert str(original) == "cast"
 
     def test_protocol_string(self) -> None:

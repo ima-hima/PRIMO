@@ -34,6 +34,7 @@ _TYPE_LOOKUP = {
     "FL": "6",
 }
 _CAPTIVE_LOOKUP = {"C": "1", "W": "2", "P": "3", "C?": "3", "U": "9"}
+_WILD_CAUGHT_FOSSIL = "4"
 _VALID_SEX = {"1", "2", "3", "4", "5", "6", "9"}
 _OUT_FIELDS = [
     "id",
@@ -74,16 +75,13 @@ def process_specimens(in_path: str, out: TextIO, error_out: TextIO) -> int:
                 continue
             seen_ids.add(uid)
 
-            fossil = row["fossil_id"]
-            if fossil == "F":
-                fossil = "1"
-            elif fossil == "E":
-                fossil = "2"
-            elif fossil == "":
-                fossil = "9"
-            else:
-                error_out.write(f"Specimen {uid} has incorrect fossil type: {fossil}\n")
-                fossil = "9"
+            # Anything not marked as a fossil is extant.
+            fossil_code = row["fossil_id"].upper()
+            if fossil_code not in ("F", "E", ""):
+                error_out.write(
+                    f"Specimen {uid} has incorrect fossil type: {row['fossil_id']}\n"
+                )
+            fossil = "1" if fossil_code == "F" else "2"
 
             sex = row["sex_id"]
             if sex not in _VALID_SEX:
@@ -106,16 +104,23 @@ def process_specimens(in_path: str, out: TextIO, error_out: TextIO) -> int:
 
             locality_id = row["locality_id"] or "10000"
 
-            captive = row["captive_id"].upper()
-            if captive in _CAPTIVE_LOOKUP:
-                captive = _CAPTIVE_LOOKUP[captive]
-            elif captive == "":
-                captive = "9"
-            else:
+            captive_code = row["captive_id"].upper()
+            if captive_code and captive_code not in _CAPTIVE_LOOKUP:
                 error_out.write(
-                    f"Specimen {uid} has incorrect captive value: " f"{captive}\n"
+                    f"Specimen {uid} has incorrect captive value: {captive_code}\n"
                 )
                 captive = "9"
+            elif fossil_code == "F":
+                # A fossil can't have been captive. If the file doesn't say
+                # it was wild-caught, it's "wild-caught/fossil".
+                if captive_code not in ("W", ""):
+                    error_out.write(
+                        f"Specimen {uid} is a fossil but has captive value: "
+                        f"{captive_code}\n"
+                    )
+                captive = "2" if captive_code == "W" else _WILD_CAUGHT_FOSSIL
+            else:
+                captive = _CAPTIVE_LOOKUP.get(captive_code, "9")
 
             comments = row["comments"].replace('"', '""')
 
