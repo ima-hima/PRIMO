@@ -6,6 +6,8 @@
 {{ block.super }}
 {% load static %}
 <link rel="icon" type="image/x-icon" href="{% static 'primo/images/favicon.ico' %}" />
+<link rel="stylesheet" type="text/css" href="{% static 'primo/js/upload_dropzone.css' %}" />
+<script defer src="{% static 'primo/js/upload_dropzone.js' %}"></script>
 {% endblock %}
 
 {% block branding %}

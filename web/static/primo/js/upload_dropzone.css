@@ -1,0 +1,23 @@
+.dropzone {
+  display: inline-block;
+  min-width: 24em;
+  padding: 1.2em 1.6em;
+  margin: 0.4em 0;
+  border: 2px dashed #999;
+  border-radius: 6px;
+  background: #fafafa;
+}
+
+.dropzone-active {
+  border-color: #2a6fb0;
+  background: #e8f1fa;
+}
+
+.dropzone-status {
+  margin-top: 0.5em;
+  font-size: 0.9em;
+}
+
+.dropzone-error {
+  color: #b00020;
+}
