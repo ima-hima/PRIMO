@@ -1,8 +1,8 @@
 export function getAllDescendantIds(node) {
   if (!node.children) return [];
-  return node.children.flatMap(child => [
+  return node.children.flatMap((child) => [
     child.id,
-    ...getAllDescendantIds(child)
+    ...getAllDescendantIds(child),
   ]);
 }
 
@@ -10,7 +10,7 @@ export function getAllDescendantIds(node) {
 // Does not include node itself.
 export function getAllLeafDescendantIds(node) {
   if (!node.children || node.children.length === 0) return [];
-  return node.children.flatMap(child =>
-    child.children?.length > 0 ? getAllLeafDescendantIds(child) : [child.id]
+  return node.children.flatMap((child) =>
+    child.children?.length > 0 ? getAllLeafDescendantIds(child) : [child.id],
   );
 }

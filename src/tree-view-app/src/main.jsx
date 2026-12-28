@@ -1,8 +1,8 @@
-import React from 'react';
-import ReactDOM from 'react-dom/client';
-import App from './App';
+import React from "react";
+import ReactDOM from "react-dom/client";
+import App from "./App";
 
-const mountEl = document.getElementById('react-tree-root');
+const mountEl = document.getElementById("react-tree-root");
 if (mountEl) {
   const treeData = window.PRIMO_TREE_DATA || [];
   const initialSelection = window.PRIMO_INITIAL_SELECTION || {};
@@ -11,6 +11,6 @@ if (mountEl) {
   root.render(
     <React.StrictMode>
       <App treeData={treeData} initialSelection={initialSelection} />
-    </React.StrictMode>
+    </React.StrictMode>,
   );
 }
