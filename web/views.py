@@ -677,15 +677,40 @@ def _preview_specimen_counts(specimen_path: str) -> dict[str, int]:
     return {"specimens_insert": inserts, "specimens_update": updates}
 
 
-def _format_db_error(e: Exception, row: dict) -> str:
+# MySQL errors about a bad value in one column, by error number.
+# The text of each is "<description> for column 'name' at row N".
+_COLUMN_VALUE_ERRORS = {
+    1048: "is missing",  # Column cannot be null
+    1264: "is out of range",
+    1265: "has a value that is not allowed",  # Data truncated
+    1366: "is blank or not valid",  # Incorrect integer/decimal/... value
+    1406: "is too long",  # Data too long
+}
+
+
+def _format_db_error(
+    e: Exception, row: dict, headers: dict[str, str] | None = None
+) -> str:
+    """
+    Turn a database error into a sentence about the row that caused it.
+    headers maps database column names to the CSV headers holding their
+    values, when the two differ. Errors it doesn't know are returned as is.
+    """
     msg = str(e)
+    headers = headers or {}
     fk_col = re.search(r"FOREIGN KEY \(`(\w+)`\)", msg)
     ref_table = re.search(r"REFERENCES `(\w+)`", msg)
     if fk_col and ref_table:
         col = fk_col.group(1)
         table = ref_table.group(1)
-        val = row.get(col, "?")
+        val = row.get(headers.get(col, col), "?")
         return f"No {table} with id {val} exists."
+
+    code = e.args[0] if e.args and isinstance(e.args[0], int) else None
+    column = re.search(r"column '(\w+)'", msg, re.IGNORECASE)
+    if code in _COLUMN_VALUE_ERRORS and column:
+        col = column.group(1)
+        return f"{headers.get(col, col)} {_COLUMN_VALUE_ERRORS[code]}."
     return msg
 
 
@@ -1225,19 +1250,9 @@ def _upsert_locality_data(csv_path: str) -> tuple[list[str], dict[str, int]]:
                 elif rc == 2:
                     counts["localities_updated"] += 1
             except Exception as e:
-                msg = str(e)
-                fk_col = re.search(r"FOREIGN KEY \(`(\w+)`\)", msg)
-                ref_table = re.search(r"REFERENCES `(\w+)`", msg)
-                if fk_col and ref_table:
-                    col = fk_col.group(1)
-                    tbl = ref_table.group(1)
-                    header = {"country_id": "countryID", "continent_id": "cont"}.get(
-                        col, col
-                    )
-                    val = row.get(header, "?")
-                    friendly = f"No {tbl} with id {val} exists."
-                else:
-                    friendly = msg
+                friendly = _format_db_error(
+                    e, row, {"country_id": "countryID", "continent_id": "cont"}
+                )
                 errors.append(f"Failed to insert locality {row_id}: {friendly}")
 
     return errors, counts
@@ -1433,8 +1448,9 @@ def _upsert_country_data(csv_path: str) -> tuple[list[str], dict[str, int]]:
                 elif rc == 2:
                     counts["countries_updated"] += 1
             except Exception as e:
-                msg = str(e)
-                errors.append(f"Failed to insert country {row_id}: {msg}")
+                errors.append(
+                    f"Failed to insert country {row_id}: {_format_db_error(e, row)}"
+                )
 
     return errors, counts
 

@@ -655,6 +655,51 @@ class FormatDbErrorTest(SimpleTestCase):
         msg = _format_db_error(self._fk_error("institute_id", "institute"), row)
         self.assertEqual(msg, "No institute with id ? exists.")
 
+    def test_column_value_errors_name_the_column(self) -> None:
+        cases = {
+            (1366, "Incorrect integer value: '' for column 'institute_id' at row 1"): (
+                "institute_id is blank or not valid."
+            ),
+            (1048, "Column 'sex_id' cannot be null"): "sex_id is missing.",
+            (1265, "Data truncated for column 'mass' at row 1"): (
+                "mass has a value that is not allowed."
+            ),
+            (1406, "Data too long for column 'hypocode' at row 1"): (
+                "hypocode is too long."
+            ),
+            (1264, "Out of range value for column 'mass' at row 1"): (
+                "mass is out of range."
+            ),
+        }
+        for args, expected in cases.items():
+            self.assertEqual(_format_db_error(Exception(*args), {"id": "1"}), expected)
+
+    def test_column_value_error_uses_csv_header_when_given(self) -> None:
+        err = Exception(1366, "Incorrect integer value: 'x' for column 'country_id'")
+        msg = _format_db_error(err, {}, {"country_id": "countryID"})
+        self.assertEqual(msg, "countryID is blank or not valid.")
+
+    def test_unknown_error_code_returns_raw_message(self) -> None:
+        err = Exception(1062, "Duplicate entry '5' for key 'PRIMARY'")
+        self.assertEqual(_format_db_error(err, {}), str(err))
+
+
+class RealDbErrorTest(TestCase):
+    def test_real_blank_integer_error_is_recognised(self) -> None:
+        from django.db import connection
+
+        with connection.cursor() as cursor:
+            try:
+                cursor.execute(
+                    "INSERT INTO specimen (id, institute_id) VALUES (%s, %s)",
+                    ["1", ""],
+                )
+            except Exception as e:
+                msg = _format_db_error(e, {})
+            else:
+                self.fail("expected the database to reject a blank institute_id")
+        self.assertEqual(msg, "institute_id is blank or not valid.")
+
 
 class CountryPreviewMatchesUpsertTest(TestCase):
     def test_counts_match_and_empty_comments_are_left_alone(self) -> None:
