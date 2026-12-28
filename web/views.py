@@ -492,9 +492,6 @@ def restore_table(request: HttpRequest) -> HttpResponse:
     )
 
 
-_MAX_ERRORS = 25
-
-
 def _is_empty_row(row: dict) -> bool:
     return not any(v.strip() for v in row.values() if isinstance(v, str))
 
@@ -927,15 +924,12 @@ def _run_specimen_script(job_id: str, csv_path: str, filename: str) -> None:
         # stdout carries the "N specimens written" summary; only stderr has errors.
         error_lines = [line for line in result.stderr.splitlines() if line.strip()]
         if result.returncode != 0 or error_lines:
-            truncated = len(error_lines) > _MAX_ERRORS
             _write_job(
                 job_id,
                 {
                     "done": True,
                     "success": False,
-                    "errors": error_lines[:_MAX_ERRORS],
-                    "truncated": truncated,
-                    "total_errors": len(error_lines),
+                    "errors": error_lines,
                     "filename": filename,
                     "kind": "specimen",
                 },
@@ -970,8 +964,6 @@ def _run_specimen_script(job_id: str, csv_path: str, filename: str) -> None:
                 "done": True,
                 "success": False,
                 "errors": [str(e)],
-                "truncated": False,
-                "total_errors": 1,
                 "filename": filename,
                 "kind": "specimen",
             },
@@ -1012,15 +1004,12 @@ def _run_script(job_id: str, table: str, csv_path: str, filename: str) -> None:
             pass
         error_lines = [line for line in lines if line.strip()]
         if result.returncode != 0 or error_lines:
-            truncated = len(error_lines) > _MAX_ERRORS
             _write_job(
                 job_id,
                 {
                     "done": True,
                     "success": False,
-                    "errors": error_lines[:_MAX_ERRORS],
-                    "truncated": truncated,
-                    "total_errors": len(error_lines),
+                    "errors": error_lines,
                     "filename": filename,
                     "kind": "teeth",
                 },
@@ -1039,7 +1028,7 @@ def _run_script(job_id: str, table: str, csv_path: str, filename: str) -> None:
                 "success": True,
                 "errors": [],
                 "preview": preview,
-                "missing_specimens": missing[:25],
+                "missing_specimens": missing,
                 "total_missing": len(missing),
                 "skipped_session_ids": skipped,
                 "sess_path": sess_path,
@@ -1060,8 +1049,6 @@ def _run_script(job_id: str, table: str, csv_path: str, filename: str) -> None:
                 "done": True,
                 "success": False,
                 "errors": [str(e)],
-                "truncated": False,
-                "total_errors": 1,
                 "filename": filename,
                 "kind": "teeth",
             },
@@ -1287,9 +1274,7 @@ def upload_locality_csv(request: HttpRequest) -> HttpResponse:
                         {
                             "done": True,
                             "success": False,
-                            "errors": validation_errors[:_MAX_ERRORS],
-                            "truncated": len(validation_errors) > _MAX_ERRORS,
-                            "total_errors": len(validation_errors),
+                            "errors": validation_errors,
                             "filename": filename,
                             "kind": "locality",
                         },
@@ -1485,9 +1470,7 @@ def upload_country_csv(request: HttpRequest) -> HttpResponse:
                         {
                             "done": True,
                             "success": False,
-                            "errors": validation_errors[:_MAX_ERRORS],
-                            "truncated": len(validation_errors) > _MAX_ERRORS,
-                            "total_errors": len(validation_errors),
+                            "errors": validation_errors,
                             "filename": filename,
                             "kind": "country",
                         },
@@ -1881,9 +1864,7 @@ def _upload_simple_csv(request: HttpRequest, spec: _SimpleUpload) -> HttpRespons
                             **job,
                             "done": True,
                             "success": False,
-                            "errors": validation_errors[:_MAX_ERRORS],
-                            "truncated": len(validation_errors) > _MAX_ERRORS,
-                            "total_errors": len(validation_errors),
+                            "errors": validation_errors,
                         },
                     )
                 else:
@@ -2084,9 +2065,7 @@ def upload_status(request: HttpRequest, job_id: str) -> HttpResponse:
             confirmed_job = {
                 "done": True,
                 "success": not upsert_errors,
-                "errors": upsert_errors[:_MAX_ERRORS],
-                "truncated": len(upsert_errors) > _MAX_ERRORS,
-                "total_errors": len(upsert_errors),
+                "errors": upsert_errors,
                 "counts": counts,
                 "filename": job.get("filename", ""),
                 "kind": kind,
