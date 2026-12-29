@@ -1,6 +1,7 @@
 import os
 import tempfile
 from contextlib import contextmanager
+from decimal import Decimal
 from typing import Generator
 
 from django.db import connection
@@ -403,7 +404,45 @@ class UpsertSpecimenDataTest(TestCase):
         self.assertEqual(counts["specimens_updated"], 1)
         with connection.cursor() as c:
             c.execute("SELECT mass FROM specimen WHERE id=200")
-            self.assertEqual(str(c.fetchone()[0]), "200")
+            self.assertEqual(c.fetchone()[0], Decimal("200"))
+
+    def test_mass_keeps_its_decimals(self) -> None:
+        self._run(_spec_csv(_spec_row(id="200", mass="8164.62")))
+        self._run(_spec_csv(_spec_row(id="201", hypo="XYZ002", mass="17690.28395")))
+        with connection.cursor() as c:
+            c.execute("SELECT mass FROM specimen WHERE id IN (200, 201) ORDER BY id")
+            self.assertEqual(
+                [r[0] for r in c.fetchall()],
+                [Decimal("8164.62"), Decimal("17690.28395")],
+            )
+
+    def test_reuploading_the_same_decimal_mass_is_not_an_update(self) -> None:
+        content = _spec_csv(_spec_row(id="200", mass="8164.62"))
+        path = tempfile.NamedTemporaryFile(
+            mode="w", suffix=".specimen.csv", delete=False
+        )
+        path.write(content)
+        path.close()
+        _upsert_specimen_data(path.name)
+        self.assertEqual(_preview_specimen_counts(path.name)["specimens_update"], 0)
+        _, counts = _upsert_specimen_data(path.name)
+        self.assertEqual(counts["specimens_updated"], 0)
+
+    def test_query_output_trims_trailing_zeros_from_mass(self) -> None:
+        with connection.cursor() as c:
+            for stored, shown in (
+                ("500", "500"),
+                ("8164.62", "8164.62"),
+                ("90700", "90700"),
+                ("0", "0"),
+                ("17690.28395", "17690.28395"),
+            ):
+                c.execute(
+                    "SELECT TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM "
+                    "CAST(%s AS DECIMAL(14,5))))",
+                    [stored],
+                )
+                self.assertEqual(c.fetchone()[0], shown)
 
     def test_inserts_multiple(self) -> None:
         errors, counts = self._run(

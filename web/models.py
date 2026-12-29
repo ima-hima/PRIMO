@@ -656,7 +656,9 @@ class Specimen(models.Model):
         blank=True,
         null=True,
     )
-    mass = models.IntegerField(
+    mass = models.DecimalField(
+        max_digits=14,
+        decimal_places=5,
         blank=False,
         null=False,
         default=0,

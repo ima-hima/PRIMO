@@ -8,6 +8,7 @@ import uuid
 from csv import DictWriter
 from dataclasses import dataclass, field
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from os import mkdir, path, remove
 from typing import Any, Callable, Dict, List, Tuple, cast
 
@@ -556,11 +557,13 @@ def _preview_counts_via_db(
     csv_rows: list[dict],
     batch: int = 500,
     zero_is_none: tuple[str, ...] = (),
+    numeric_cols: tuple[str, ...] = (),
 ) -> tuple[int, int]:
     """
     Count true inserts and actual-change updates by comparing CSV rows against
     the DB in batches.  Fetches DB rows and compares in Python to avoid
-    MySQL type-coercion surprises.  Returns (inserts, updates).
+    MySQL type-coercion surprises.  Columns in numeric_cols compare as numbers,
+    so 500 equals 500.00000.  Returns (inserts, updates).
     """
     if not csv_rows:
         return 0, 0
@@ -594,6 +597,12 @@ def _preview_counts_via_db(
                 if col in zero_is_none and db_val == "0":
                     db_val = ""
                 csv_val = (csv.get(col) or "").strip()
+                if col in numeric_cols and db_val and csv_val:
+                    try:
+                        if Decimal(db_val) == Decimal(csv_val):
+                            continue
+                    except InvalidOperation:
+                        pass
                 if db_val != csv_val:
                     updates += 1
                     break
@@ -672,7 +681,7 @@ def _preview_specimen_counts(specimen_path: str) -> dict[str, int]:
         csv_rows = list(csv_mod.DictReader(f))
     with connection.cursor() as cursor:
         inserts, updates = _preview_counts_via_db(
-            cursor, "specimen", compare_cols, csv_rows
+            cursor, "specimen", compare_cols, csv_rows, numeric_cols=("mass",)
         )
     return {"specimens_insert": inserts, "specimens_update": updates}
 
@@ -2882,7 +2891,8 @@ def set_up_sql_query(
             "institute.abbr AS collection_acronym",
             "specimen.catalog_number AS catalog_number",
             "taxon.label AS taxon_label",
-            "specimen.mass AS mass",
+            # Show 8164.62000 as 8164.62 and 500.00000 as 500.
+            "TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM specimen.mass)) AS mass",
             "sex.label AS sex_type",
             'COALESCE(taxonomic_type.taxonomic_type, "") AS taxonomic_type',
             "fossil.label AS fossil_or_extant",
