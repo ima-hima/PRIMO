@@ -677,6 +677,20 @@ def _preview_teeth_counts(
             (str(r[0]) for r in cursor.fetchall() if str(r[0]) not in in_file),
             key=int,
         )
+        cursor.execute("SELECT id, hypocode FROM specimen")
+        db_hypo = {str(i): (h or "").strip() for i, h in cursor.fetchall()}
+        file_hypo = {
+            r["specimen_id"]: r.get("hypocode", "").strip() for r in all_sess_rows
+        }
+        missing = [f"{i} ({file_hypo[i]})" if file_hypo.get(i) else i for i in missing]
+        dropped = [
+            (
+                f"{i} ({db_hypo[i]})"
+                if db_hypo.get(i)
+                else i if i in db_hypo else f"{i} (no specimen record)"
+            )
+            for i in dropped
+        ]
     return (
         {
             "sessions_delete": sessions_delete,

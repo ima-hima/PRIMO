@@ -271,7 +271,8 @@ def compare_teeth(
             specimen_name(spec) for spec in _by_number(file_specimens - db_specimens)
         ],
         "removed_specimens": [
-            specimen_name(spec) for spec in _by_number(db_specimens - file_specimens)
+            specimen_name(spec) if spec in db_hypo else f"{spec} (no specimen record)"
+            for spec in _by_number(db_specimens - file_specimens)
         ],
         "swapped": swapped,
     }

@@ -228,6 +228,23 @@ class PreviewTeethCountsTest(TeethDatabaseTestCase):
         self.assertEqual(skipped, ["2"])
         self.assertEqual(dropped, ["101"])
 
+    def test_warning_lists_name_the_specimens_that_have_names(self) -> None:
+        with connection.cursor() as c:
+            c.execute("UPDATE specimen SET hypocode='CGU 101' WHERE id=101")
+        self.add_session(1, 100)
+        self.add_session(2, 101)  # named, not in the file
+        self.add_session(3, 555)  # no specimen record, not in the file
+        sess = _write(
+            "id,observer_id,group_id,specimen_id,original_id,protocol_id,comments,"
+            "filename,hypocode\n"
+            "1,9,2,100,1,5,,teeth,\n"
+            "2,9,2,999,1,5,,teeth,NEW 999\n"
+        )
+        scalar = _write(SCALAR_HEADER)
+        _, missing, _, dropped = _preview_teeth_counts(sess, scalar)
+        self.assertEqual(missing, ["999 (NEW 999)"])
+        self.assertEqual(dropped, ["101 (CGU 101)", "555 (no specimen record)"])
+
     def test_empty_database_and_files(self) -> None:
         sess, scalar = _files([], [])
         counts, missing, skipped, dropped = _preview_teeth_counts(sess, scalar)
