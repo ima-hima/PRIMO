@@ -614,6 +614,8 @@ def _preview_counts_via_db(
                 if details is not None:
                     details.append(f"{db['id']}: " + "; ".join(changes))
 
+    if details is not None:
+        details.sort(key=lambda line: int(line.split(":", 1)[0]))
     return inserts, updates
 
 
