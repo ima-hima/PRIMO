@@ -48,6 +48,38 @@ Countries updated: {{ job.counts.countries_updated }}{% endif %}{% if job.label 
     {% include "admin/_id_list.html" with ids=job.dropped_specimens %}
     {% endif %}
     {% endif %}
+    {% if job.comparison %}
+    {% with c=job.comparison %}
+    <h3>What changes</h3>
+    <pre>Specimens unchanged: {{ c.specimens.unchanged }}
+Specimens changed: {{ c.specimens.changed }}
+Specimens new: {{ c.specimens.new }}
+Specimens not in this file: {{ c.specimens.removed }}
+Measurements unchanged: {{ c.measurements.unchanged }}
+Measurements moved to another observer, group or original/cast: {{ c.measurements.reassigned }}
+Measurements updated: {{ c.measurements.updated }}
+Measurements inserted: {{ c.measurements.inserted }}
+Measurements deleted: {{ c.measurements.deleted }}
+Sessions with a different protocol: {{ c.sessions.protocol_changed }}
+Sessions with different comments: {{ c.sessions.comments_changed }}</pre>
+    {% if c.swapped %}
+    <p class="errornote">{{ c.swapped|length }} pair(s) of specimens look as if their ids were swapped:</p>
+    {% include "admin/_id_list.html" with ids=c.swapped %}
+    {% endif %}
+    {% if c.hypocode_mismatches %}
+    <p class="errornote">{{ c.hypocode_mismatches|length }} specimen(s) have a different hypocode in this file than in the database:</p>
+    {% include "admin/_id_list.html" with ids=c.hypocode_mismatches %}
+    {% endif %}
+    {% if c.renumbered %}
+    <p class="errornote">{{ c.renumbered|length }} specimen(s) not in this file appear to have been renumbered:</p>
+    {% include "admin/_id_list.html" with ids=c.renumbered %}
+    {% endif %}
+    {% if c.changed_specimens %}
+    <p>Changed specimens, with their first differences:</p>
+    {% include "admin/_id_list.html" with ids=c.changed_specimens %}
+    {% endif %}
+    {% endwith %}
+    {% endif %}
     <pre>{% if p.sessions_insert is not None %}Specimens' teeth data to delete: {{ p.teeth_specimens_delete }}
 Specimens' teeth data to insert: {{ p.teeth_specimens_insert }}
 Measurements to delete: {{ p.scalars_delete }}

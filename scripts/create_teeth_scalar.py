@@ -173,6 +173,7 @@ def process_teeth(
             "protocol_id",
             "comments",
             "filename",
+            "hypocode",
         ]
     )
     scalars.writerow(["id", "session_id", "variable_id", "value"])
@@ -194,6 +195,7 @@ def process_teeth(
                 5,
                 entry["comments"],
                 "teeth",
+                entry["hypocode"],
             ]
         )
         for variable_name, value in entry["values"].items():

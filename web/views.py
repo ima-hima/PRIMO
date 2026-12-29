@@ -39,6 +39,7 @@ from django.views.generic import TemplateView
 
 from .forms import EmailForm, LoginForm
 from .models import QueryWizardQuery
+from .teeth_compare import compare_teeth
 
 _SCRIPTS_PATH = path.join(path.dirname(path.dirname(path.abspath(__file__))), "scripts")
 if _SCRIPTS_PATH not in sys.path:
@@ -1144,6 +1145,8 @@ def _run_script(job_id: str, table: str, csv_path: str, filename: str) -> None:
         preview, missing, skipped, dropped = _preview_teeth_counts(
             sess_path, scalar_path
         )
+        with connection.cursor() as cursor:
+            comparison = compare_teeth(cursor, sess_path, scalar_path, set(skipped))
         _write_job(
             job_id,
             {
@@ -1156,6 +1159,7 @@ def _run_script(job_id: str, table: str, csv_path: str, filename: str) -> None:
                 "skipped_session_ids": skipped,
                 "dropped_specimens": dropped,
                 "total_dropped": len(dropped),
+                "comparison": comparison,
                 "sess_path": sess_path,
                 "scalar_path": scalar_path,
                 "filename": filename,
