@@ -7,9 +7,9 @@ The input has one row per specimen, observer, group and original/cast:
     <one column per variable, headed by the variable's id>, comments
 
 Each row becomes a session, and each value in a variable column a measurement.
-Sessions are numbered from 10324 and measurements from 200000, above the tooth
-data's numbers. The upload replaces all skull data, so the numbers need not
-match anything already in the database. SEXNO is not used; a specimen's sex is
+Sessions and measurements are numbered from the values in skull_numbers.py. The
+upload replaces all skull data, so the numbers need not match anything already
+in the database. SEXNO is not used; a specimen's sex is
 kept with the specimen.
 
 A value is a number, optionally followed by "e" (estimated). Anything else is
@@ -25,10 +25,9 @@ import sys
 from typing import TextIO
 
 from csv_text import open_csv
+from skull_numbers import FIRST_SCALAR_ID, FIRST_SESSION_ID
 
 PROTOCOL_ID = 4  # Skull - Caliper - Delson
-FIRST_SESSION_ID = 10324
-FIRST_SCALAR_ID = 200000
 _VALUE = re.compile(r"(\d+(?:\.\d+)?|\.\d+)(?: ?e)?")
 _MAX_VALUE_LENGTH = 10  # data_scalar.value
 

@@ -45,6 +45,9 @@ _SCRIPTS_PATH = path.join(path.dirname(path.dirname(path.abspath(__file__))), "s
 if _SCRIPTS_PATH not in sys.path:
     sys.path.insert(0, _SCRIPTS_PATH)
 from csv_text import open_csv  # type: ignore[import-not-found]  # noqa: E402
+from skull_numbers import (  # type: ignore[import-not-found]  # noqa: E402
+    FIRST_SESSION_ID as _FIRST_SKULL_SESSION_ID,
+)
 
 # from django_stubs_ext.db.models import TypedModelMeta
 
@@ -601,8 +604,10 @@ _SKULL = _ScalarData(
     script="create_skull_scalar.py",
     script_flag="--skull",
     sessions="filename = 'skull'",
-    # 10324 is where skull session numbers start.
-    orphans="session_id >= 10324 AND session_id NOT IN (SELECT id FROM session)",
+    orphans=(
+        f"session_id >= {_FIRST_SKULL_SESSION_ID} "
+        "AND session_id NOT IN (SELECT id FROM session)"
+    ),
 )
 _SCALAR_DATA = {data.kind: data for data in (_TOOTH, _SKULL)}
 
