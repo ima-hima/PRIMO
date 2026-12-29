@@ -88,6 +88,8 @@ class ReplaceTeethDataTest(TeethDatabaseTestCase):
             counts,
             {
                 "sessions_deleted": 1,
+                "teeth_specimens_deleted": 1,
+                "teeth_specimens_inserted": 2,
                 "scalars_deleted": 1,
                 "sessions_inserted": 2,
                 "scalars_inserted": 3,
@@ -218,6 +220,8 @@ class PreviewTeethCountsTest(TeethDatabaseTestCase):
                 "scalars_delete": 3,
                 "sessions_insert": 1,
                 "scalars_insert": 2,
+                "teeth_specimens_delete": 2,
+                "teeth_specimens_insert": 1,
             },
         )
         self.assertEqual(missing, ["999"])
@@ -244,6 +248,13 @@ class PreviewTeethCountsTest(TeethDatabaseTestCase):
         self.assertEqual(counts["scalars_delete"], done["scalars_deleted"])
         self.assertEqual(counts["sessions_insert"], done["sessions_inserted"])
         self.assertEqual(counts["scalars_insert"], done["scalars_inserted"])
+        self.assertEqual(
+            counts["teeth_specimens_delete"], done["teeth_specimens_deleted"]
+        )
+        self.assertEqual(
+            counts["teeth_specimens_insert"], done["teeth_specimens_inserted"]
+        )
+        self.assertEqual(done["teeth_specimens_inserted"], 2)
 
 
 class TeethReferenceErrorsTest(TeethDatabaseTestCase):

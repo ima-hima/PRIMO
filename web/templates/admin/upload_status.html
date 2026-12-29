@@ -10,10 +10,8 @@
     {% elif job.confirmed %}
     <p class="success">Changes applied successfully.</p>
     {% if job.counts %}
-    <pre>{% if job.counts.sessions_inserted is not None %}Sessions deleted: {{ job.counts.sessions_deleted }}
-Scalar rows deleted: {{ job.counts.scalars_deleted }}
-Sessions inserted: {{ job.counts.sessions_inserted }}
-Scalar rows inserted: {{ job.counts.scalars_inserted }}{% endif %}{% if job.counts.specimens_inserted is not None %}Specimens inserted: {{ job.counts.specimens_inserted }}
+    <pre>{% if job.counts.sessions_inserted is not None %}Specimens' teeth data deleted: {{ job.counts.teeth_specimens_deleted }}
+Specimens' teeth data inserted: {{ job.counts.teeth_specimens_inserted }}{% endif %}{% if job.counts.specimens_inserted is not None %}Specimens inserted: {{ job.counts.specimens_inserted }}
 Specimens updated: {{ job.counts.specimens_updated }}{% endif %}{% if job.counts.localities_inserted is not None %}Localities inserted: {{ job.counts.localities_inserted }}
 Localities updated: {{ job.counts.localities_updated }}{% endif %}{% if job.counts.countries_inserted is not None %}Countries inserted: {{ job.counts.countries_inserted }}
 Countries updated: {{ job.counts.countries_updated }}{% endif %}{% if job.label %}{{ job.label }} inserted: {{ job.counts.inserted }}
@@ -48,10 +46,8 @@ Countries updated: {{ job.counts.countries_updated }}{% endif %}{% if job.label 
     {% include "admin/_id_list.html" with ids=job.dropped_specimens %}
     {% endif %}
     {% endif %}
-    <pre>{% if p.sessions_insert is not None %}Sessions to delete: {{ p.sessions_delete }}
-Scalar rows to delete: {{ p.scalars_delete }}
-Sessions to insert: {{ p.sessions_insert }}
-Scalar rows to insert: {{ p.scalars_insert }}{% endif %}{% if p.specimens_insert is not None %}Specimens to insert: {{ p.specimens_insert }}
+    <pre>{% if p.sessions_insert is not None %}Specimens' teeth data to delete: {{ p.teeth_specimens_delete }}
+Specimens' teeth data to insert: {{ p.teeth_specimens_insert }}{% endif %}{% if p.specimens_insert is not None %}Specimens to insert: {{ p.specimens_insert }}
 Specimens to update: {{ p.specimens_update }}{% endif %}{% if p.localities_insert is not None %}Localities to insert: {{ p.localities_insert }}
 Localities to update: {{ p.localities_update }}{% endif %}{% if p.countries_insert is not None %}Countries to insert: {{ p.countries_insert }}
 Countries to update: {{ p.countries_update }}{% endif %}{% if job.label %}{{ job.label }} to insert: {{ p.insert }}

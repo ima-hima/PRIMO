@@ -650,6 +650,10 @@ def _preview_teeth_counts(
             )
         cursor.execute(f"SELECT COUNT(*) FROM session WHERE {_TEETH_SESSIONS}")
         sessions_delete = cursor.fetchone()[0]
+        cursor.execute(
+            f"SELECT COUNT(DISTINCT specimen_id) FROM session WHERE {_TEETH_SESSIONS}"
+        )
+        specimens_delete = cursor.fetchone()[0]
         cursor.execute(f"SELECT COUNT(*) FROM data_scalar WHERE {_TEETH_SCALARS}")
         scalars_delete = cursor.fetchone()[0]
         cursor.execute(
@@ -664,6 +668,10 @@ def _preview_teeth_counts(
     return (
         {
             "sessions_delete": sessions_delete,
+            "teeth_specimens_delete": specimens_delete,
+            "teeth_specimens_insert": len(
+                {r["specimen_id"] for r in all_sess_rows if r["id"] not in skipped_set}
+            ),
             "scalars_delete": scalars_delete,
             "sessions_insert": len(all_sess_rows) - len(skipped_set),
             "scalars_insert": scalar_count,
@@ -809,6 +817,8 @@ def _replace_teeth_data(
     """
     counts = {
         "sessions_deleted": 0,
+        "teeth_specimens_deleted": 0,
+        "teeth_specimens_inserted": 0,
         "scalars_deleted": 0,
         "sessions_inserted": 0,
         "scalars_inserted": 0,
@@ -842,6 +852,11 @@ def _replace_teeth_data(
             for r in scalar_rows
         ]
         with transaction.atomic(), connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT COUNT(DISTINCT specimen_id) FROM session "
+                f"WHERE {_TEETH_SESSIONS}"
+            )
+            counts["teeth_specimens_deleted"] = cursor.fetchone()[0]
             cursor.execute(f"DELETE FROM data_scalar WHERE {_TEETH_SCALARS}")
             counts["scalars_deleted"] = cursor.rowcount
             cursor.execute(f"DELETE FROM session WHERE {_TEETH_SESSIONS}")
@@ -867,6 +882,7 @@ def _replace_teeth_data(
                 sess_params,
             )
             counts["sessions_inserted"] = len(sess_params)
+            counts["teeth_specimens_inserted"] = len({p[2] for p in sess_params})
             _insert_in_chunks(
                 cursor,
                 "INSERT INTO data_scalar (id, session_id, variable_id, value,"
@@ -1114,9 +1130,7 @@ def _run_script(job_id: str, table: str, csv_path: str, filename: str) -> None:
                 {
                     "done": True,
                     "success": False,
-                    "errors": reference_errors[:_MAX_ERRORS],
-                    "truncated": len(reference_errors) > _MAX_ERRORS,
-                    "total_errors": len(reference_errors),
+                    "errors": reference_errors,
                     "filename": filename,
                     "kind": "teeth",
                 },
