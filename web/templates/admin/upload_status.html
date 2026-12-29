@@ -114,7 +114,7 @@ Countries to update: {{ p.countries_update }}{% endif %}{% if job.label %}{{ job
     <form method="post">
         {% csrf_token %}
         <p>
-            <button type="submit" name="action" value="cancel"
+            <button type="submit" name="action" value="done"
                 style="padding: 10px 20px; font-size: 1.1em;">Done</button>
         </p>
     </form>

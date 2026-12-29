@@ -1999,7 +1999,7 @@ def upload_status(request: HttpRequest, job_id: str) -> HttpResponse:
 
     if request.method == "POST":
         action = request.POST.get("action")
-        if action == "cancel":
+        if action in ("cancel", "done"):
             for key in (
                 "sess_path",
                 "scalar_path",
@@ -2030,7 +2030,9 @@ def upload_status(request: HttpRequest, job_id: str) -> HttpResponse:
                     "simple_path",
                 )
             )
-            if has_pending:
+            if action == "done":
+                url = "/admin/#upload-data"
+            elif has_pending:
                 if kind == "specimen":
                     url = "/admin/upload/specimen/"
                 elif kind == "locality":
