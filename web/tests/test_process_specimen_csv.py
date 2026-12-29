@@ -291,3 +291,22 @@ class ProcessSpecimenCsvTest(SimpleTestCase):
         rows = list(DictReader(out))
         self.assertEqual(len(rows), 1)
         self.assertEqual(err.getvalue(), "")
+
+
+class NonBreakingSpaceTest(SimpleTestCase):
+    def test_non_breaking_spaces_become_ordinary_spaces(self) -> None:
+        rows, errors = _run(
+            _make_csv(
+                _blank_row(
+                    hypo="XBC\u00a0301", catnum="A\u00a0B", comments="two\u00a0words"
+                )
+            )
+        )
+        self.assertEqual(errors, "")
+        self.assertEqual(rows[0]["hypocode"], "XBC 301")
+        self.assertEqual(rows[0]["catalog_number"], "A B")
+        self.assertEqual(rows[0]["comments"], "two words")
+
+    def test_leading_zeros_in_catalog_number_are_kept(self) -> None:
+        rows, _ = _run(_make_csv(_blank_row(catnum="0332652")))
+        self.assertEqual(rows[0]["catalog_number"], "0332652")
