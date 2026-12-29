@@ -29,6 +29,12 @@ Countries updated: {{ job.counts.countries_updated }}{% endif %}{% if job.label 
     <p class="errornote">Warning: {{ job.total_missing }} specimen ID(s) not found in the database — sessions referencing them will be skipped.</p>
     {% include "admin/_id_list.html" with ids=job.missing_specimens %}
     {% endif %}
+    {% if job.changed_rows %}
+    <details>
+        <summary>Show the {{ job.changed_rows|length }} changed row(s), with old and new values</summary>
+        {% include "admin/_id_list.html" with ids=job.changed_rows %}
+    </details>
+    {% endif %}
     <pre>{% if p.sessions_insert is not None %}Sessions to insert: {{ p.sessions_insert }}
 Sessions to update: {{ p.sessions_update }}
 Scalar rows to insert: {{ p.scalars_insert }}

@@ -815,3 +815,43 @@ class CountryPreviewMatchesUpsertTest(TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(preview, {"countries_insert": 1, "countries_update": 1})
         self.assertEqual(counts, {"countries_inserted": 1, "countries_updated": 1})
+
+
+class PreviewChangedRowDetailsTest(TestCase):
+    def setUp(self) -> None:
+        with connection.cursor() as c:
+            c.execute("SET FOREIGN_KEY_CHECKS=0")
+
+    def tearDown(self) -> None:
+        with connection.cursor() as c:
+            c.execute("SET FOREIGN_KEY_CHECKS=1")
+
+    def _path(self, *rows: str) -> str:
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".specimen.csv", delete=False
+        ) as f:
+            f.write(_spec_csv(*rows))
+            return f.name
+
+    def test_lists_each_changed_column_with_old_and_new_values(self) -> None:
+        _upsert_specimen_data(self._path(_spec_row(id="200", comments="a", mass="500")))
+        details: list[str] = []
+        preview = _preview_specimen_counts(
+            self._path(
+                _spec_row(id="200", comments="b", mass="8164.62"),
+                _spec_row(id="201", hypo="XYZ002"),
+            ),
+            details,
+        )
+        self.assertEqual(preview["specimens_update"], 1)
+        self.assertEqual(preview["specimens_insert"], 1)
+        self.assertEqual(
+            details, ["200: mass '500.00000' -> '8164.62'; comments 'a' -> 'b'"]
+        )
+
+    def test_unchanged_rows_are_not_listed(self) -> None:
+        path = self._path(_spec_row(id="200", mass="500.00"))
+        _upsert_specimen_data(path)
+        details: list[str] = []
+        _preview_specimen_counts(path, details)
+        self.assertEqual(details, [])

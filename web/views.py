@@ -559,12 +559,14 @@ def _preview_counts_via_db(
     batch: int = 500,
     zero_is_none: tuple[str, ...] = (),
     numeric_cols: tuple[str, ...] = (),
+    details: list[str] | None = None,
 ) -> tuple[int, int]:
     """
     Count true inserts and actual-change updates by comparing CSV rows against
     the DB in batches.  Fetches DB rows and compares in Python to avoid
     MySQL type-coercion surprises.  Columns in numeric_cols compare as numbers,
-    so 500 equals 500.00000.  Returns (inserts, updates).
+    so 500 equals 500.00000.  Returns (inserts, updates).  If details is given,
+    a line for each changed row, with its old and new values, is added to it.
     """
     if not csv_rows:
         return 0, 0
@@ -593,6 +595,7 @@ def _preview_counts_via_db(
         for db_row in cursor.fetchall():
             db = dict(zip(cols, db_row))
             csv = csv_by_id[str(db["id"])]
+            changes = []
             for col in compare_cols:
                 db_val = "" if db[col] is None else str(db[col]).strip()
                 if col in zero_is_none and db_val == "0":
@@ -605,8 +608,11 @@ def _preview_counts_via_db(
                     except InvalidOperation:
                         pass
                 if db_val != csv_val:
-                    updates += 1
-                    break
+                    changes.append(f"{col} {db_val[:60]!r} -> {csv_val[:60]!r}")
+            if changes:
+                updates += 1
+                if details is not None:
+                    details.append(f"{db['id']}: " + "; ".join(changes))
 
     return inserts, updates
 
@@ -662,7 +668,9 @@ def _preview_teeth_counts(
     )
 
 
-def _preview_specimen_counts(specimen_path: str) -> dict[str, int]:
+def _preview_specimen_counts(
+    specimen_path: str, details: list[str] | None = None
+) -> dict[str, int]:
     """Count what _would_ be inserted/updated for specimens without touching the DB."""
 
     compare_cols = [
@@ -682,7 +690,12 @@ def _preview_specimen_counts(specimen_path: str) -> dict[str, int]:
         csv_rows = list(csv_mod.DictReader(f))
     with connection.cursor() as cursor:
         inserts, updates = _preview_counts_via_db(
-            cursor, "specimen", compare_cols, csv_rows, numeric_cols=("mass",)
+            cursor,
+            "specimen",
+            compare_cols,
+            csv_rows,
+            numeric_cols=("mass",),
+            details=details,
         )
     return {"specimens_insert": inserts, "specimens_update": updates}
 
@@ -997,7 +1010,8 @@ def _run_specimen_script(job_id: str, csv_path: str, filename: str) -> None:
                 except OSError:
                     pass
             return
-        preview = _preview_specimen_counts(out_path)
+        changed_rows: list[str] = []
+        preview = _preview_specimen_counts(out_path, changed_rows)
         _write_job(
             job_id,
             {
@@ -1005,6 +1019,7 @@ def _run_specimen_script(job_id: str, csv_path: str, filename: str) -> None:
                 "success": True,
                 "errors": [],
                 "preview": preview,
+                "changed_rows": changed_rows,
                 "specimen_path": out_path,
                 "filename": filename,
                 "kind": "specimen",
@@ -1806,7 +1821,9 @@ def _check_self_references(
     return errors
 
 
-def _preview_simple_counts(spec: _SimpleUpload, csv_path: str) -> dict[str, int]:
+def _preview_simple_counts(
+    spec: _SimpleUpload, csv_path: str, details: list[str] | None = None
+) -> dict[str, int]:
     with connection.cursor() as cursor:
         inserts, updates = _preview_counts_via_db(
             cursor,
@@ -1814,6 +1831,7 @@ def _preview_simple_counts(spec: _SimpleUpload, csv_path: str) -> dict[str, int]
             list(spec.columns),
             _read_simple_csv(spec, csv_path),
             zero_is_none=spec.zero_is_none,
+            details=details,
         )
     return {"insert": inserts, "update": updates}
 
@@ -1919,6 +1937,8 @@ def _upload_simple_csv(request: HttpRequest, spec: _SimpleUpload) -> HttpRespons
                         },
                     )
                 else:
+                    changed_rows: list[str] = []
+                    preview = _preview_simple_counts(spec, tmp_path, changed_rows)
                     _write_job(
                         job_id,
                         {
@@ -1926,7 +1946,8 @@ def _upload_simple_csv(request: HttpRequest, spec: _SimpleUpload) -> HttpRespons
                             "done": True,
                             "success": True,
                             "errors": [],
-                            "preview": _preview_simple_counts(spec, tmp_path),
+                            "preview": preview,
+                            "changed_rows": changed_rows,
                             "simple_path": tmp_path,
                         },
                     )
