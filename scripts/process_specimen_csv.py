@@ -65,7 +65,8 @@ def process_specimens(in_path: str, out: TextIO, error_out: TextIO) -> int:
 
     with open_csv(in_path) as f:
         for raw in DictReader(f):
-            row = {k: v.strip() for k, v in raw.items()}
+            # Non-breaking spaces (from Excel) become ordinary spaces.
+            row = {k: v.replace("\xa0", " ").strip() for k, v in raw.items()}
             uid = row["id"]
             hypo = row["hypocode"]
             if uid in seen_ids:
