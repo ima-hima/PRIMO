@@ -4,9 +4,8 @@
 {% if job.done %}
     {% if job.errors %}
     <p class="errornote">Processing completed with errors. No changes have been made to the database.</p>
-    <h3>Errors{% if job.truncated %} (first {{ job.errors|length }} of {{ job.total_errors }}){% endif %}</h3>
-    <pre>{% for line in job.errors %}{{ line }}
-{% endfor %}</pre>
+    <h3>Errors ({{ job.errors|length }})</h3>
+    {% include "admin/_id_list.html" with ids=job.errors %}
     <p><a href="{% if job.upload_url %}{{ job.upload_url }}{% elif job.kind == 'specimen' %}{% url 'upload_specimen_csv' %}{% elif job.kind == 'locality' %}{% url 'upload_locality_csv' %}{% elif job.kind == 'country' %}{% url 'upload_country_csv' %}{% else %}{% url 'upload_csv' %}{% endif %}">Upload a replacement {% if job.noun %}{{ job.noun }}{% elif job.kind == 'specimen' %}specimen{% elif job.kind == 'locality' %}locality{% elif job.kind == 'country' %}country{% else %}teeth{% endif %} file</a></p>
     {% elif job.confirmed %}
     <p class="success">Changes applied successfully.</p>
@@ -28,8 +27,7 @@ Countries updated: {{ job.counts.countries_updated }}{% endif %}{% if job.label 
     <p class="success">Processing complete. Review the preview below before confirming.</p>
     {% if job.missing_specimens %}
     <p class="errornote">Warning: {{ job.total_missing }} specimen ID(s) not found in the database — sessions referencing them will be skipped.</p>
-    <pre>{% for id in job.missing_specimens %}{{ id }}
-{% endfor %}{% if job.total_missing > job.missing_specimens|length %}… and {{ job.total_missing|add:"-25" }} more{% endif %}</pre>
+    {% include "admin/_id_list.html" with ids=job.missing_specimens %}
     {% endif %}
     <pre>{% if p.sessions_insert is not None %}Sessions to insert: {{ p.sessions_insert }}
 Sessions to update: {{ p.sessions_update }}

@@ -1233,3 +1233,35 @@ class LoginRedirectTest(TestCase):
             {"user_name": "loginuser", "password": "pass123"},
         )
         self.assertRedirects(response, "/")
+
+
+class UploadStatusLongListTest(TestCase):
+    def _page(self, errors: list[str]) -> str:
+        from django.urls import reverse
+
+        from web.views import _write_job  # type: ignore[attr-defined]
+
+        user = User.objects.create_user("list_staff", password="pw", is_staff=True)
+        self.client.force_login(user)
+        _write_job(
+            "longlisttest",
+            {"done": True, "success": False, "errors": errors, "kind": "specimen"},
+        )
+        return self.client.get(
+            reverse("upload_status", kwargs={"job_id": "longlisttest"})
+        ).content.decode()
+
+    def test_long_error_list_shows_first_25_and_the_entire_list(self) -> None:
+        html = self._page([f"Specimen {1000 + i} has a problem" for i in range(40)])
+        head, _, rest = html.partition("<details>")
+        self.assertIn("Errors (40)", html)
+        self.assertIn("Specimen 1024 has", head)
+        self.assertNotIn("Specimen 1025 has", head)
+        self.assertIn("15 more. Show the entire list.", rest)
+        self.assertIn("Specimen 1000 has", rest)
+        self.assertIn("Specimen 1039 has", rest)
+
+    def test_short_error_list_has_no_expander(self) -> None:
+        html = self._page(["Specimen 1 has a problem"])
+        self.assertIn("Specimen 1 has a problem", html)
+        self.assertNotIn("<details>", html)

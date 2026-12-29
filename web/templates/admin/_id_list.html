@@ -1,0 +1,9 @@
+<pre>{% for id in ids|slice:":25" %}{{ id }}
+{% endfor %}</pre>
+{% if ids|length > 25 %}
+<details>
+    <summary>{{ ids|length|add:"-25" }} more. Show the entire list.</summary>
+    <pre>{% for id in ids %}{{ id }}
+{% endfor %}</pre>
+</details>
+{% endif %}

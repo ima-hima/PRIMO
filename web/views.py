@@ -492,9 +492,6 @@ def restore_table(request: HttpRequest) -> HttpResponse:
     )
 
 
-_MAX_ERRORS = 25
-
-
 def _is_empty_row(row: dict) -> bool:
     return not any(v.strip() for v in row.values() if isinstance(v, str))
 
@@ -680,15 +677,40 @@ def _preview_specimen_counts(specimen_path: str) -> dict[str, int]:
     return {"specimens_insert": inserts, "specimens_update": updates}
 
 
-def _format_db_error(e: Exception, row: dict) -> str:
+# MySQL errors about a bad value in one column, by error number.
+# The text of each is "<description> for column 'name' at row N".
+_COLUMN_VALUE_ERRORS = {
+    1048: "is missing",  # Column cannot be null
+    1264: "is out of range",
+    1265: "has a value that is not allowed",  # Data truncated
+    1366: "is blank or not valid",  # Incorrect integer/decimal/... value
+    1406: "is too long",  # Data too long
+}
+
+
+def _format_db_error(
+    e: Exception, row: dict, headers: dict[str, str] | None = None
+) -> str:
+    """
+    Turn a database error into a sentence about the row that caused it.
+    headers maps database column names to the CSV headers holding their
+    values, when the two differ. Errors it doesn't know are returned as is.
+    """
     msg = str(e)
+    headers = headers or {}
     fk_col = re.search(r"FOREIGN KEY \(`(\w+)`\)", msg)
     ref_table = re.search(r"REFERENCES `(\w+)`", msg)
     if fk_col and ref_table:
         col = fk_col.group(1)
         table = ref_table.group(1)
-        val = row.get(col, "?")
+        val = row.get(headers.get(col, col), "?")
         return f"No {table} with id {val} exists."
+
+    code = e.args[0] if e.args and isinstance(e.args[0], int) else None
+    column = re.search(r"column '(\w+)'", msg, re.IGNORECASE)
+    if code in _COLUMN_VALUE_ERRORS and column:
+        col = column.group(1)
+        return f"{headers.get(col, col)} {_COLUMN_VALUE_ERRORS[code]}."
     return msg
 
 
@@ -927,15 +949,12 @@ def _run_specimen_script(job_id: str, csv_path: str, filename: str) -> None:
         # stdout carries the "N specimens written" summary; only stderr has errors.
         error_lines = [line for line in result.stderr.splitlines() if line.strip()]
         if result.returncode != 0 or error_lines:
-            truncated = len(error_lines) > _MAX_ERRORS
             _write_job(
                 job_id,
                 {
                     "done": True,
                     "success": False,
-                    "errors": error_lines[:_MAX_ERRORS],
-                    "truncated": truncated,
-                    "total_errors": len(error_lines),
+                    "errors": error_lines,
                     "filename": filename,
                     "kind": "specimen",
                 },
@@ -970,8 +989,6 @@ def _run_specimen_script(job_id: str, csv_path: str, filename: str) -> None:
                 "done": True,
                 "success": False,
                 "errors": [str(e)],
-                "truncated": False,
-                "total_errors": 1,
                 "filename": filename,
                 "kind": "specimen",
             },
@@ -1012,15 +1029,12 @@ def _run_script(job_id: str, table: str, csv_path: str, filename: str) -> None:
             pass
         error_lines = [line for line in lines if line.strip()]
         if result.returncode != 0 or error_lines:
-            truncated = len(error_lines) > _MAX_ERRORS
             _write_job(
                 job_id,
                 {
                     "done": True,
                     "success": False,
-                    "errors": error_lines[:_MAX_ERRORS],
-                    "truncated": truncated,
-                    "total_errors": len(error_lines),
+                    "errors": error_lines,
                     "filename": filename,
                     "kind": "teeth",
                 },
@@ -1039,7 +1053,7 @@ def _run_script(job_id: str, table: str, csv_path: str, filename: str) -> None:
                 "success": True,
                 "errors": [],
                 "preview": preview,
-                "missing_specimens": missing[:25],
+                "missing_specimens": missing,
                 "total_missing": len(missing),
                 "skipped_session_ids": skipped,
                 "sess_path": sess_path,
@@ -1060,8 +1074,6 @@ def _run_script(job_id: str, table: str, csv_path: str, filename: str) -> None:
                 "done": True,
                 "success": False,
                 "errors": [str(e)],
-                "truncated": False,
-                "total_errors": 1,
                 "filename": filename,
                 "kind": "teeth",
             },
@@ -1238,19 +1250,9 @@ def _upsert_locality_data(csv_path: str) -> tuple[list[str], dict[str, int]]:
                 elif rc == 2:
                     counts["localities_updated"] += 1
             except Exception as e:
-                msg = str(e)
-                fk_col = re.search(r"FOREIGN KEY \(`(\w+)`\)", msg)
-                ref_table = re.search(r"REFERENCES `(\w+)`", msg)
-                if fk_col and ref_table:
-                    col = fk_col.group(1)
-                    tbl = ref_table.group(1)
-                    header = {"country_id": "countryID", "continent_id": "cont"}.get(
-                        col, col
-                    )
-                    val = row.get(header, "?")
-                    friendly = f"No {tbl} with id {val} exists."
-                else:
-                    friendly = msg
+                friendly = _format_db_error(
+                    e, row, {"country_id": "countryID", "continent_id": "cont"}
+                )
                 errors.append(f"Failed to insert locality {row_id}: {friendly}")
 
     return errors, counts
@@ -1287,9 +1289,7 @@ def upload_locality_csv(request: HttpRequest) -> HttpResponse:
                         {
                             "done": True,
                             "success": False,
-                            "errors": validation_errors[:_MAX_ERRORS],
-                            "truncated": len(validation_errors) > _MAX_ERRORS,
-                            "total_errors": len(validation_errors),
+                            "errors": validation_errors,
                             "filename": filename,
                             "kind": "locality",
                         },
@@ -1448,8 +1448,9 @@ def _upsert_country_data(csv_path: str) -> tuple[list[str], dict[str, int]]:
                 elif rc == 2:
                     counts["countries_updated"] += 1
             except Exception as e:
-                msg = str(e)
-                errors.append(f"Failed to insert country {row_id}: {msg}")
+                errors.append(
+                    f"Failed to insert country {row_id}: {_format_db_error(e, row)}"
+                )
 
     return errors, counts
 
@@ -1485,9 +1486,7 @@ def upload_country_csv(request: HttpRequest) -> HttpResponse:
                         {
                             "done": True,
                             "success": False,
-                            "errors": validation_errors[:_MAX_ERRORS],
-                            "truncated": len(validation_errors) > _MAX_ERRORS,
-                            "total_errors": len(validation_errors),
+                            "errors": validation_errors,
                             "filename": filename,
                             "kind": "country",
                         },
@@ -1881,9 +1880,7 @@ def _upload_simple_csv(request: HttpRequest, spec: _SimpleUpload) -> HttpRespons
                             **job,
                             "done": True,
                             "success": False,
-                            "errors": validation_errors[:_MAX_ERRORS],
-                            "truncated": len(validation_errors) > _MAX_ERRORS,
-                            "total_errors": len(validation_errors),
+                            "errors": validation_errors,
                         },
                     )
                 else:
@@ -2084,9 +2081,7 @@ def upload_status(request: HttpRequest, job_id: str) -> HttpResponse:
             confirmed_job = {
                 "done": True,
                 "success": not upsert_errors,
-                "errors": upsert_errors[:_MAX_ERRORS],
-                "truncated": len(upsert_errors) > _MAX_ERRORS,
-                "total_errors": len(upsert_errors),
+                "errors": upsert_errors,
                 "counts": counts,
                 "filename": job.get("filename", ""),
                 "kind": kind,
