@@ -186,7 +186,7 @@ class ReplaceTeethDataTest(TeethDatabaseTestCase):
         sess, scalar = _files(["1,9,2,100,1,5,,teeth"], ["200000,1,225,1.1"])
         errors, _ = _replace_teeth_data(sess, scalar, set())
         self.assertEqual(len(errors), 1)
-        self.assertIn("too many teeth measurements", errors[0])
+        self.assertIn("too many tooth measurements", errors[0])
         self.assertEqual(self.ids("data_scalar"), [200000])
         self.assertEqual(self.ids("session"), [10324])
 

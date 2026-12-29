@@ -1,7 +1,7 @@
 """
-Compare the teeth data in the database with a teeth upload, specimen by specimen.
+Compare the tooth data in the database with a tooth upload, specimen by specimen.
 
-The upload replaces all teeth data, and session and measurement ids are
+The upload replaces all tooth data, and session and measurement ids are
 renumbered every time, so ids can't say what changed. Instead each measurement
 is identified by what it measures:
 
@@ -59,7 +59,7 @@ def _without(items: list[tuple[str, str]], remove: Counter) -> list[tuple[str, s
 def compare_teeth(
     cursor: Any, sess_path: str, scalar_path: str, skipped_session_ids: set[str]
 ) -> dict[str, Any]:
-    """Describe how the upload's teeth data differs from the database's."""
+    """Describe how the upload's tooth data differs from the database's."""
     with open(sess_path, newline="") as f:
         all_sess = list(csv.DictReader(f))
     with open(scalar_path, newline="") as f:

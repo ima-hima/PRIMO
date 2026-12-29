@@ -1,5 +1,5 @@
 """
-Script to build the scalar & session tables from Eric's teeth table
+Script to build the scalar & session tables from Eric's tooth table
 By: Katherine St. John
 Date: July 2006
 
@@ -9,7 +9,7 @@ Edited and ported to Python by Eric Ford January 2023
 
 Moved into PRIMO September 2026.
 
-Session table: from the teeth table, grab the hyponum (column C)
+Session table: from the tooth table, grab the hyponum (column C)
 and the observer (F), and make a list (without duplicates).
 Then, print out the session table:
 
@@ -49,7 +49,7 @@ Usage:
 
    teeth2scalar inputFile outSessionFile outScalarFile
 
-where the inputFile is a CSV teeth excel database and
+where the inputFile is a CSV tooth Excel database and
 the output files are CSV file to be read into the primo
 database.
 """
@@ -77,7 +77,7 @@ def process_teeth(
 
     A session is one observer, in one group, measuring one specimen as an
     original or a cast. Sessions and measurements are numbered 1, 2, 3... in
-    the order they appear; the upload replaces all teeth data, so the numbers
+    the order they appear; the upload replaces all tooth data, so the numbers
     only have to link measurements to their session.
     """
     entries: dict[tuple, dict[str, Any]] = {}

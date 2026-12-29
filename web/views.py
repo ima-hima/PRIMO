@@ -636,9 +636,9 @@ def _preview_teeth_counts(
     sess_path: str, scalar_path: str
 ) -> tuple[dict[str, int], list[str], list[str], list[str]]:
     """
-    Count what the teeth upload _would_ delete and insert, without touching the DB.
+    Count what the tooth upload _would_ delete and insert, without touching the DB.
     Returns (preview_counts, missing_specimen_ids, skipped_session_ids,
-    dropped_specimen_ids). Dropped specimens have teeth sessions in the database
+    dropped_specimen_ids). Dropped specimens have tooth sessions in the database
     but none in the file.
     """
     with connection.cursor() as cursor:
@@ -872,7 +872,7 @@ def _replace_teeth_data(
                     highest_new = max(p[0] for p in params)
                     if highest_new >= lowest_kept:
                         raise ValueError(
-                            f"There are too many teeth {what}: their numbers would "
+                            f"There are too many tooth {what}: their numbers would "
                             f"reach {lowest_kept}, which the skull data already uses."
                         )
             _insert_in_chunks(
