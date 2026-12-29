@@ -941,3 +941,16 @@ class LocalityAndCountryChangedRowsTest(TestCase):
         )
         self.assertEqual(preview, {"localities_insert": 0, "localities_update": 1})
         self.assertEqual(details, ["802: locality_name 'B' -> 'B2'"])
+
+    def test_the_result_page_links_back_to_the_upload_data_section(self) -> None:
+        html = self._page(
+            {
+                "done": True,
+                "success": True,
+                "errors": [],
+                "confirmed": True,
+                "kind": "specimen",
+                "counts": {"specimens_inserted": 0, "specimens_updated": 0},
+            }
+        )
+        self.assertIn('href="/admin/#upload-data">Back to Upload data', html)
