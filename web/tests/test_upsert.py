@@ -888,6 +888,19 @@ class ConfirmedPageChangedRowsTest(TestCase):
         self.assertIn("Show the 1 changed row(s)", html)
         self.assertIn("200: comments", html)
 
+    def test_the_result_page_links_back_to_the_upload_data_section(self) -> None:
+        html = self._page(
+            {
+                "done": True,
+                "success": True,
+                "errors": [],
+                "confirmed": True,
+                "kind": "specimen",
+                "counts": {"specimens_inserted": 0, "specimens_updated": 0},
+            }
+        )
+        self.assertIn('href="/admin/#upload-data">Back to Upload data', html)
+
 
 class LocalityAndCountryChangedRowsTest(TestCase):
     def setUp(self) -> None:
@@ -941,3 +954,37 @@ class LocalityAndCountryChangedRowsTest(TestCase):
         )
         self.assertEqual(preview, {"localities_insert": 0, "localities_update": 1})
         self.assertEqual(details, ["802: locality_name 'B' -> 'B2'"])
+
+
+class DoneAndCancelRedirectTest(TestCase):
+    def _post(self, action: str) -> str:
+        from django.contrib.auth.models import User
+        from django.urls import reverse
+
+        from web.views import _write_job  # type: ignore[attr-defined]
+
+        self.client.force_login(
+            User.objects.create_user("done_staff", password="pw", is_staff=True)
+        )
+        _write_job(
+            "donejob",
+            {
+                "done": True,
+                "success": True,
+                "errors": [],
+                "kind": "specimen",
+                "specimen_path": "/nonexistent/specimen.csv",
+                "preview": {"specimens_insert": 0, "specimens_update": 0},
+            },
+        )
+        response = self.client.post(
+            reverse("upload_status", kwargs={"job_id": "donejob"}),
+            {"action": action},
+        )
+        return response["Location"]
+
+    def test_done_returns_to_the_upload_data_section(self) -> None:
+        self.assertEqual(self._post("done"), "/admin/#upload-data")
+
+    def test_cancel_still_returns_to_the_same_upload_page(self) -> None:
+        self.assertEqual(self._post("cancel"), "/admin/upload/specimen/")

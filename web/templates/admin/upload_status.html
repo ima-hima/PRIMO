@@ -25,7 +25,7 @@ Countries updated: {{ job.counts.countries_updated }}{% endif %}{% if job.label 
         {% include "admin/_id_list.html" with ids=job.changed_rows %}
     </details>
     {% endif %}
-    <p><a href="{% if job.upload_url %}{{ job.upload_url }}{% elif job.kind == 'specimen' %}{% url 'upload_specimen_csv' %}{% elif job.kind == 'locality' %}{% url 'upload_locality_csv' %}{% elif job.kind == 'country' %}{% url 'upload_country_csv' %}{% else %}{% url 'upload_csv' %}{% endif %}">Upload another file</a></p>
+    <p><a href="{% url 'admin:index' %}#upload-data">Back to Upload data</a></p>
     {% else %}
     {% if job.preview %}
     {% with p=job.preview %}
@@ -114,7 +114,7 @@ Countries to update: {{ p.countries_update }}{% endif %}{% if job.label %}{{ job
     <form method="post">
         {% csrf_token %}
         <p>
-            <button type="submit" name="action" value="cancel"
+            <button type="submit" name="action" value="done"
                 style="padding: 10px 20px; font-size: 1.1em;">Done</button>
         </p>
     </form>

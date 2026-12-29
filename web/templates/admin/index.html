@@ -30,9 +30,9 @@
       </table>
     </div>
   {% endif %}{% endfor %}
-  <div class="app-web module">
+  <div class="app-web module" id="upload-data">
     <table>
-      <caption><a href="#" class="section">Upload data</a></caption>
+      <caption><a href="#upload-data" class="section">Upload data</a></caption>
       <tr><th scope="row"><a href="{% url 'upload_country_csv' %}">Country CSV upload</a></th><td></td><td></td></tr>
       <tr><th scope="row"><a href="{% url 'upload_institute_csv' %}">Institute CSV upload</a></th><td></td><td></td></tr>
       <tr><th scope="row"><a href="{% url 'upload_locality_csv' %}">Locality CSV upload</a></th><td></td><td></td></tr>
