@@ -855,3 +855,34 @@ class PreviewChangedRowDetailsTest(TestCase):
         details: list[str] = []
         _preview_specimen_counts(path, details)
         self.assertEqual(details, [])
+
+
+class ConfirmedPageChangedRowsTest(TestCase):
+    def _page(self, job: dict) -> str:
+        from django.contrib.auth.models import User
+        from django.urls import reverse
+
+        from web.views import _write_job  # type: ignore[attr-defined]
+
+        self.client.force_login(
+            User.objects.create_user("rows_staff", password="pw", is_staff=True)
+        )
+        _write_job("confirmedrows", job)
+        return self.client.get(
+            reverse("upload_status", kwargs={"job_id": "confirmedrows"})
+        ).content.decode()
+
+    def test_the_result_page_lists_the_changed_rows(self) -> None:
+        html = self._page(
+            {
+                "done": True,
+                "success": True,
+                "errors": [],
+                "confirmed": True,
+                "kind": "specimen",
+                "counts": {"specimens_inserted": 0, "specimens_updated": 1},
+                "changed_rows": ["200: comments 'a' -> 'b'"],
+            }
+        )
+        self.assertIn("Show the 1 changed row(s)", html)
+        self.assertIn("200: comments", html)

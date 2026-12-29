@@ -2146,6 +2146,7 @@ def upload_status(request: HttpRequest, job_id: str) -> HttpResponse:
                 "label": job.get("label", ""),
                 "noun": job.get("noun", ""),
                 "upload_url": job.get("upload_url", ""),
+                "changed_rows": job.get("changed_rows", []),
                 "confirmed": True,
             }
             _write_job(job_id, confirmed_job)
