@@ -88,10 +88,10 @@ class CompareTeethTest(TeethDatabaseTestCase):
                 "deleted": 1,
             },
         )
-        self.assertEqual(result["specimens"]["changed"], 1)
-        self.assertEqual(len(result["changed_specimens"]), 1)
+        self.assertEqual(result["specimens"]["updated"], 1)
+        self.assertEqual(len(result["updated_specimens"]), 1)
         self.assertIn(
-            "variable 226 (observer 9): 2.2 -> 9.9", result["changed_specimens"][0]
+            "variable 226 (observer 9): 2.2 -> 9.9", result["updated_specimens"][0]
         )
 
     def test_specimens_are_unchanged_changed_new_or_removed(self) -> None:
@@ -108,7 +108,14 @@ class CompareTeethTest(TeethDatabaseTestCase):
         )
         self.assertEqual(
             result["specimens"],
-            {"unchanged": 1, "changed": 1, "new": 1, "removed": 1},
+            {
+                "unchanged": 1,
+                "id_changes": 0,
+                "updated": 1,
+                "reassigned": 0,
+                "new": 1,
+                "removed": 1,
+            },
         )
 
     def test_swapped_ids_are_updates_and_reported_as_a_swap(self) -> None:
@@ -123,26 +130,26 @@ class CompareTeethTest(TeethDatabaseTestCase):
         self.assertEqual(result["measurements"]["updated"], 2)
         self.assertEqual(result["measurements"]["inserted"], 0)
         self.assertEqual(result["measurements"]["deleted"], 0)
-        self.assertEqual(result["specimens"]["changed"], 2)
+        self.assertEqual(result["specimens"]["updated"], 2)
+        self.assertEqual(result["specimens"]["id_changes"], 2)
         self.assertEqual(len(result["swapped"]), 1)
         self.assertIn("100 and 101", result["swapped"][0])
-        self.assertEqual(result["hypocode_mismatches"], [])
+        # The pair is listed once, not once per specimen.
+        self.assertEqual(result["id_changes"], result["swapped"])
 
     def test_a_lone_hypocode_difference_is_a_mismatch_not_a_swap(self) -> None:
         self.hypocode(100, "AAA")
         self.db_session(1, 100, {225: "1"})
         result = self.compare(["1,9,2,100,1,5,,teeth,ZZZ"], ["1,1,225,1"])
         self.assertEqual(result["swapped"], [])
-        self.assertEqual(len(result["hypocode_mismatches"]), 1)
-        self.assertIn(
-            "file says ZZZ, the database says AAA", result["hypocode_mismatches"][0]
-        )
+        self.assertEqual(len(result["id_changes"]), 1)
+        self.assertIn("file says ZZZ, the database says AAA", result["id_changes"][0])
 
     def test_a_blank_hypocode_is_not_a_mismatch(self) -> None:
         self.hypocode(100, "AAA")
         self.db_session(1, 100, {225: "1"})
         result = self.compare(["1,9,2,100,1,5,,teeth,"], ["1,1,225,1"])
-        self.assertEqual(result["hypocode_mismatches"], [])
+        self.assertEqual(result["id_changes"], [])
 
     def test_a_dropped_specimen_found_under_a_new_id_is_renumbered(self) -> None:
         self.hypocode(102, "CCC")
@@ -150,7 +157,8 @@ class CompareTeethTest(TeethDatabaseTestCase):
         result = self.compare(["1,9,2,103,1,5,,teeth,CCC"], ["1,1,225,1"])
         self.assertEqual(result["specimens"]["removed"], 1)
         self.assertEqual(result["specimens"]["new"], 1)
-        self.assertEqual(result["renumbered"], ["102 (CCC) is in the file as 103."])
+        self.assertEqual(result["id_changes"], ["102 (CCC) is in the file as 103."])
+        self.assertEqual(result["specimens"]["id_changes"], 1)
 
     def test_repeated_values_under_one_key_are_counted_not_lost(self) -> None:
         self.db_session(1, 100, {225: "1"})
@@ -215,8 +223,6 @@ class CompareTeethTest(TeethDatabaseTestCase):
                 "deleted": 0,
             },
         )
-        self.assertEqual(result["specimens"]["changed"], 1)
-        self.assertIn(
-            "1 measurement(s) under a different observer",
-            result["changed_specimens"][0],
-        )
+        self.assertEqual(result["specimens"]["updated"], 1)
+        self.assertEqual(result["specimens"]["reassigned"], 1)
+        self.assertEqual(result["reassigned_specimens"], ["100: 1 measurement(s)"])

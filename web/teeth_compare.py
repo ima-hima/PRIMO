@@ -153,23 +153,20 @@ def compare_teeth(
                 changed_specimens[spec].append(
                     f"variable {var}: {len(olds) - len(pairs)} removed"
                 )
-    for spec, count in reassigned_by_specimen.items():
-        if count:
-            changed_specimens[spec].insert(
-                0,
-                f"{count} measurement(s) under a different observer, group or "
-                "original/cast",
-            )
-
     both = db_specimens & file_specimens
-    changed_lines = []
+    updated_lines = []
     for spec in _by_number(changed_specimens):
         diffs = changed_specimens[spec]
         more = len(diffs) - _DIFFS_PER_SPECIMEN
         shown = "; ".join(diffs[:_DIFFS_PER_SPECIMEN])
-        changed_lines.append(
+        updated_lines.append(
             f"{spec}: {shown}" + (f"; and {more} more" if more > 0 else "")
         )
+    reassigned_lines = [
+        f"{spec}: {reassigned_by_specimen[spec]} measurement(s)"
+        for spec in _by_number(reassigned_by_specimen)
+        if reassigned_by_specimen[spec]
+    ]
 
     # --- sessions present on both sides with one session each ---
     protocol_changed = comments_changed = 0
@@ -226,11 +223,16 @@ def compare_teeth(
                 f"{spec} ({hypo}) is in the file as {', '.join(_by_number(new_ids))}."
             )
 
-    unchanged_specimens = len(both) - len(set(changed_specimens) & both)
+    id_changes = swapped + mismatch_lines + renumbered
+    touched = set(changed_specimens) | {
+        spec for spec, count in reassigned_by_specimen.items() if count
+    }
     return {
         "specimens": {
-            "unchanged": unchanged_specimens,
-            "changed": len(changed_specimens),
+            "unchanged": len(both - touched),
+            "id_changes": len(mismatched) + len(renumbered),
+            "updated": len(changed_specimens),
+            "reassigned": len(reassigned_lines),
             "new": len(file_specimens - db_specimens),
             "removed": len(db_specimens - file_specimens),
         },
@@ -248,8 +250,10 @@ def compare_teeth(
             "protocol_changed": protocol_changed,
             "comments_changed": comments_changed,
         },
-        "changed_specimens": changed_lines,
+        "id_changes": id_changes,
+        "updated_specimens": updated_lines,
+        "reassigned_specimens": reassigned_lines,
+        "new_specimens": _by_number(file_specimens - db_specimens),
+        "removed_specimens": _by_number(db_specimens - file_specimens),
         "swapped": swapped,
-        "hypocode_mismatches": mismatch_lines,
-        "renumbered": renumbered,
     }
