@@ -83,10 +83,10 @@ class ProcessTeethOutputTest(SimpleTestCase):
         self.assertEqual(fields[5], "5")  # protocol_id (hardcoded)
         self.assertEqual(fields[7], "teeth")  # filename (hardcoded)
 
-        # Scalar rows: specimen_id,session_id,variable_id,value
         scalar_rows = [r for r in scalar.splitlines() if not r.startswith("id")]
-        self.assertIn("99,1,225,12.3", scalar_rows)  # UI1W
-        self.assertIn("99,1,227,8.7", scalar_rows)  # UI1L
+        # Scalar rows: measurement number, session, variable, value
+        self.assertIn("1,1,225,12.3", scalar_rows)  # UI1W
+        self.assertIn("2,1,227,8.7", scalar_rows)  # UI1L
 
     def test_values_under_unnamed_header_columns_are_kept(self) -> None:
         """Some headings span several columns, leaving the header cells blank."""
@@ -95,8 +95,8 @@ class ProcessTeethOutputTest(SimpleTestCase):
         _, scalar, errors = self._run(csv)
         self.assertEqual(errors, "")
         scalar_rows = scalar.splitlines()
-        self.assertIn("10,1,243,7", scalar_rows)
-        self.assertIn("10,1,252,8", scalar_rows)
+        self.assertIn("1,1,243,7", scalar_rows)
+        self.assertIn("2,1,252,8", scalar_rows)
 
     def test_golden_path_two_specimens(self) -> None:
         """Two specimens produce two session rows with distinct session ids."""
@@ -122,7 +122,7 @@ class ProcessTeethOutputTest(SimpleTestCase):
         csv = _make_csv(_blank_row(uid="42", tooth="01UIC", m5="12.3"))
         sess, scalar, errors = self._run(csv)
         self.assertIn("42", sess)
-        self.assertIn("42,1,225,12.3", scalar)
+        self.assertIn("1,1,225,12.3", scalar)  # measurement 1, session 1
         self.assertEqual(errors, "")
 
     def test_session_header_written(self) -> None:
@@ -175,17 +175,53 @@ class ProcessTeethOutputTest(SimpleTestCase):
         _, _, errors = self._run(csv)
         self.assertIn("unique_id missing", errors)
 
-    def test_observer_change_same_session_writes_warning(self) -> None:
-        # The warning fires when prev_session_id == session_id and observer changed,
-        # which happens on the very first row if cur_uid somehow matches (not reachable
-        # in normal flow). Verify at minimum that two rows for same uid don't crash.
+    def test_each_observer_gets_their_own_session(self) -> None:
+        # Two observers measured specimen 5: neither is credited with the other's.
         csv = _make_csv(
-            _blank_row(uid="5", observer="3"),
-            _blank_row(uid="5", observer="7"),
+            _blank_row(uid="5", tooth="01UIC", observer="3", m5="1.1"),
+            _blank_row(uid="5", tooth="02UPR", observer="7", m5="2.2"),
+        )
+        sess, scalar, errors = self._run(csv)
+        self.assertEqual(errors, "")
+        data_rows = [r.split(",") for r in sess.splitlines() if not r.startswith("id")]
+        self.assertEqual(
+            [(r[0], r[1], r[3]) for r in data_rows], [("1", "3", "5"), ("2", "7", "5")]
+        )
+        self.assertIn("1,1,225,1.1", scalar)  # UI1W, session 1
+        self.assertEqual(len([r for r in scalar.splitlines() if r.endswith(",2.2")]), 1)
+        self.assertIn(",2,", [r for r in scalar.splitlines() if r.endswith(",2.2")][0])
+
+    def test_cast_and_original_rows_are_separate_sessions(self) -> None:
+        csv = _make_csv(
+            _blank_row(uid="5", tooth="01UIC", m5="1.1"),
+            _blank_row(uid="5", tooth="02UPR", cast="cast", m5="2.2"),
         )
         sess, _, _ = self._run(csv)
-        data_rows = [r for r in sess.splitlines() if not r.startswith("id")]
-        self.assertEqual(len(data_rows), 1)
+        originals = [
+            r.split(",")[4] for r in sess.splitlines() if not r.startswith("id")
+        ]
+        self.assertEqual(originals, ["1", "2"])
+
+    def test_comma_in_comment_is_quoted(self) -> None:
+        csv = _make_csv(
+            _blank_row(uid="5", tooth="01UIC", comments="a b", m5="1.1")
+        ).replace("a b", '"worn, broken"')
+        sess, _, errors = self._run(csv)
+        self.assertEqual(errors, "")
+        import csv as csv_mod
+
+        row = list(csv_mod.reader(io.StringIO(sess)))[1]
+        self.assertEqual(row[6], "worn, broken")
+        self.assertEqual(row[7], "teeth")
+
+    def test_measurement_numbers_run_across_sessions(self) -> None:
+        csv = _make_csv(
+            _blank_row(uid="1", tooth="01UIC", m5="1.1", m7="1.2"),
+            _blank_row(uid="2", tooth="01UIC", m5="2.1"),
+        )
+        _, scalar, _ = self._run(csv)
+        numbers = [r.split(",")[0] for r in scalar.splitlines()[1:]]
+        self.assertEqual(numbers, ["1", "2", "3"])
 
     def test_invalid_tooth_name_writes_error(self) -> None:
         csv = _make_csv(_blank_row(uid="1", tooth="BADTOOTH", m1="9.9"))

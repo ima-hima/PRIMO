@@ -39,6 +39,7 @@ from django.views.generic import TemplateView
 
 from .forms import EmailForm, LoginForm
 from .models import QueryWizardQuery
+from .teeth_compare import compare_teeth
 
 _SCRIPTS_PATH = path.join(path.dirname(path.dirname(path.abspath(__file__))), "scripts")
 if _SCRIPTS_PATH not in sys.path:
@@ -560,6 +561,7 @@ def _preview_counts_via_db(
     zero_is_none: tuple[str, ...] = (),
     numeric_cols: tuple[str, ...] = (),
     rounded_cols: dict[str, int] | None = None,
+    name_col: str | None = None,
     details: list[str] | None = None,
 ) -> tuple[int, int]:
     """
@@ -569,7 +571,8 @@ def _preview_counts_via_db(
     so 500 equals 500.00000.  Columns in rounded_cols (name -> decimal places)
     compare as numbers rounded to that many places.  Returns (inserts,
     updates).  If details is given, a line for each changed row, with its old
-    and new values, is added to it.
+    and new values, is added to it.  name_col is the column that names a row;
+    its value follows the id unless that column is itself what changed.
     """
     if not csv_rows:
         return 0, 0
@@ -588,7 +591,10 @@ def _preview_counts_via_db(
 
     # Fetch existing rows and compare field-by-field in Python.
     updates = 0
-    col_sql = ", ".join(f"`{c}`" for c in ["id"] + compare_cols)
+    select_cols = ["id"] + compare_cols
+    if name_col and name_col not in compare_cols:
+        select_cols.append(name_col)
+    col_sql = ", ".join(f"`{c}`" for c in select_cols)
     existing_list = list(existing_ids)
     for i in range(0, len(existing_list), batch):
         chunk = existing_list[i : i + batch]
@@ -599,6 +605,7 @@ def _preview_counts_via_db(
             db = dict(zip(cols, db_row))
             csv = csv_by_id[str(db["id"])]
             changes = []
+            changed_cols = []
             for col in compare_cols:
                 db_val = "" if db[col] is None else str(db[col]).strip()
                 if col in zero_is_none and db_val == "0":
@@ -620,65 +627,84 @@ def _preview_counts_via_db(
                     except ValueError:
                         pass
                 if db_val != csv_val:
+                    changed_cols.append(col)
                     changes.append(f"{col} {db_val[:60]!r} -> {csv_val[:60]!r}")
             if changes:
                 updates += 1
                 if details is not None:
-                    details.append(f"{db['id']}: " + "; ".join(changes))
+                    name = str(db.get(name_col) or "").strip() if name_col else ""
+                    who = str(db["id"])
+                    if name and name_col not in changed_cols:
+                        who += f" ({name[:40]})"
+                    details.append(f"{who}: " + "; ".join(changes))
 
     if details is not None:
-        details.sort(key=lambda line: int(line.split(":", 1)[0]))
+        details.sort(key=lambda line: int(line.split(" ", 1)[0].rstrip(":")))
     return inserts, updates
 
 
 def _preview_teeth_counts(
     sess_path: str, scalar_path: str
-) -> tuple[dict[str, int], list[str], list[str]]:
+) -> tuple[dict[str, int], list[str], list[str], list[str]]:
     """
-    Count what _would_ be inserted/updated without touching the DB.
-    Returns (preview_counts, missing_specimen_ids, skipped_session_ids).
+    Count what the tooth upload _would_ delete and insert, without touching the DB.
+    Returns (preview_counts, missing_specimen_ids, skipped_session_ids,
+    dropped_specimen_ids). Dropped specimens have tooth sessions in the database
+    but none in the file.
     """
-
-    sess_compare_cols = [
-        "observer_id",
-        "group_id",
-        "specimen_id",
-        "original_id",
-        "protocol_id",
-        "comments",
-        "filename",
-    ]
-    scalar_compare_cols = ["session_id", "variable_id", "value"]
-
     with connection.cursor() as cursor:
         with open(sess_path, newline="") as f:
             all_sess_rows = list(csv_mod.DictReader(f))
         missing, skipped_set = _find_missing_specimens(cursor, all_sess_rows)
-
-        eligible_sess = [r for r in all_sess_rows if r["id"] not in skipped_set]
-
         with open(scalar_path, newline="") as f:
-            all_scalar_rows = list(csv_mod.DictReader(f))
-        eligible_scalars = [
-            r for r in all_scalar_rows if r["session_id"] not in skipped_set
+            scalar_count = sum(
+                1 for r in csv_mod.DictReader(f) if r["session_id"] not in skipped_set
+            )
+        cursor.execute(f"SELECT COUNT(*) FROM session WHERE {_TEETH_SESSIONS}")
+        sessions_delete = cursor.fetchone()[0]
+        cursor.execute(
+            f"SELECT COUNT(DISTINCT specimen_id) FROM session WHERE {_TEETH_SESSIONS}"
+        )
+        specimens_delete = cursor.fetchone()[0]
+        cursor.execute(f"SELECT COUNT(*) FROM data_scalar WHERE {_TEETH_SCALARS}")
+        scalars_delete = cursor.fetchone()[0]
+        cursor.execute(
+            "SELECT DISTINCT specimen_id FROM session "
+            f"WHERE {_TEETH_SESSIONS} AND specimen_id IS NOT NULL"
+        )
+        in_file = {r["specimen_id"] for r in all_sess_rows}
+        dropped = sorted(
+            (str(r[0]) for r in cursor.fetchall() if str(r[0]) not in in_file),
+            key=int,
+        )
+        cursor.execute("SELECT id, hypocode FROM specimen")
+        db_hypo = {str(i): (h or "").strip() for i, h in cursor.fetchall()}
+        file_hypo = {
+            r["specimen_id"]: r.get("hypocode", "").strip() for r in all_sess_rows
+        }
+        missing = [f"{i} ({file_hypo[i]})" if file_hypo.get(i) else i for i in missing]
+        dropped = [
+            (
+                f"{i} ({db_hypo[i]})"
+                if db_hypo.get(i)
+                else i if i in db_hypo else f"{i} (no specimen record)"
+            )
+            for i in dropped
         ]
-
-        sessions_insert, sessions_update = _preview_counts_via_db(
-            cursor, "session", sess_compare_cols, eligible_sess
-        )
-        scalars_insert, scalars_update = _preview_counts_via_db(
-            cursor, "data_scalar", scalar_compare_cols, eligible_scalars
-        )
-
     return (
         {
-            "sessions_insert": sessions_insert,
-            "sessions_update": sessions_update,
-            "scalars_insert": scalars_insert,
-            "scalars_update": scalars_update,
+            "sessions_delete": sessions_delete,
+            "teeth_specimens_delete": specimens_delete,
+            "teeth_specimens_insert": len(
+                {r["specimen_id"] for r in all_sess_rows if r["id"] not in skipped_set}
+            ),
+            "scalars_delete": scalars_delete,
+            "sessions_insert": len(all_sess_rows) - len(skipped_set),
+            "scalars_insert": scalar_count,
         },
         missing,
         list(skipped_set),
+        dropped,
     )
 
 
@@ -709,6 +735,7 @@ def _preview_specimen_counts(
             compare_cols,
             csv_rows,
             numeric_cols=("mass",),
+            name_col="hypocode",
             details=details,
         )
     return {"specimens_insert": inserts, "specimens_update": updates}
@@ -751,133 +778,150 @@ def _format_db_error(
     return msg
 
 
-def _upsert_teeth_data(
+# Tooth sessions are everything but skull sessions, which share the table.
+_TEETH_SESSIONS = "(filename IS NULL OR filename <> 'skull')"
+# Tooth measurements, plus any left pointing at sessions that no longer exist
+# (they would attach to the new sessions of the same number).
+_TEETH_SCALARS = (
+    "session_id IS NOT NULL AND (session_id NOT IN (SELECT id FROM session) "
+    f"OR session_id IN (SELECT id FROM session WHERE {_TEETH_SESSIONS}))"
+)
+_INSERT_CHUNK = 2000
+
+
+def _blank_to_none(value: str) -> str | None:
+    return value if value != "" else None
+
+
+def _teeth_reference_errors(sess_path: str, scalar_path: str) -> list[str]:
+    """Report observers, protocols, originals or variables the database lacks."""
+    with open(sess_path, newline="") as f:
+        sess_rows = list(csv_mod.DictReader(f))
+    with open(scalar_path, newline="") as f:
+        variable_ids = {r["variable_id"] for r in csv_mod.DictReader(f)}
+    errors: list[str] = []
+    with connection.cursor() as cursor:
+        for column, table in (
+            ("observer_id", "observer"),
+            ("protocol_id", "protocol"),
+            ("original_id", "original"),
+        ):
+            used = {r[column] for r in sess_rows if r[column]}
+            for missing_id in sorted(
+                used - _query_existing_ids(cursor, table, sorted(used)), key=int
+            ):
+                specimens = sorted(
+                    {r["specimen_id"] for r in sess_rows if r[column] == missing_id},
+                    key=int,
+                )[:5]
+                errors.append(
+                    f"No {table} with id {missing_id} exists "
+                    f"(specimen {', '.join(specimens)})."
+                )
+        missing_variables = variable_ids - _query_existing_ids(
+            cursor, "variable", sorted(variable_ids)
+        )
+        for missing_id in sorted(missing_variables, key=int):
+            errors.append(f"No variable with id {missing_id} exists.")
+    return errors
+
+
+def _insert_in_chunks(cursor: Any, sql: str, params: list[tuple]) -> None:
+    for i in range(0, len(params), _INSERT_CHUNK):
+        cursor.executemany(sql, params[i : i + _INSERT_CHUNK])
+
+
+def _replace_teeth_data(
     sess_path: str, scalar_path: str, skipped_session_ids: set[str]
 ) -> tuple[list[str], dict[str, int]]:
     """
-    Upsert session and scalar CSVs into the database.
-    skipped_session_ids: session IDs to skip (missing specimens, pre-computed).
-    Returns (errors, counts).  MySQL rowcount: 1=insert, 2=update.
+    Replace all tooth sessions and measurements with the CSVs' contents.
+
+    Skull sessions and their measurements are left alone. Everything happens in
+    one transaction, so any error leaves the database exactly as it was.
+    skipped_session_ids: sessions to leave out (their specimen is missing).
+    Returns (errors, counts).
     """
-
-    errors: list[str] = []
     counts = {
+        "sessions_deleted": 0,
+        "teeth_specimens_deleted": 0,
+        "teeth_specimens_inserted": 0,
+        "scalars_deleted": 0,
         "sessions_inserted": 0,
-        "sessions_updated": 0,
         "scalars_inserted": 0,
-        "scalars_updated": 0,
     }
-
-    with connection.cursor() as cursor:
-        with open(sess_path, newline="") as f:
-            sess_rows = list(csv_mod.DictReader(f))
-
-        eligible_sess = [r for r in sess_rows if r["id"] not in skipped_session_ids]
-        sess_ids = [r["id"] for r in eligible_sess]
-        existing_sess_ids: set[str] = set()
-        for i in range(0, len(sess_ids), 500):
-            chunk = sess_ids[i : i + 500]
-            fmt = ",".join(["%s"] * len(chunk))
-            cursor.execute(f"SELECT id FROM session WHERE id IN ({fmt})", chunk)
-            existing_sess_ids.update(str(r[0]) for r in cursor.fetchall())
-
-        for row in eligible_sess:
-            row_id = row["id"]
-            try:
-                with transaction.atomic():
-                    cursor.execute(
-                        """
-                        INSERT INTO session
-                            (id, observer_id, group_id, specimen_id,
-                             original_id, protocol_id, comments, filename,
-                             updated_at)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW())
-                        ON DUPLICATE KEY UPDATE
-                            observer_id = VALUES(observer_id),
-                            group_id = VALUES(group_id),
-                            original_id = VALUES(original_id),
-                            protocol_id = VALUES(protocol_id),
-                            comments = VALUES(comments),
-                            filename = VALUES(filename),
-                            updated_at = IF(
-                                NOT (observer_id <=> VALUES(observer_id)) OR
-                                NOT (group_id <=> VALUES(group_id)) OR
-                                NOT (original_id <=> VALUES(original_id)) OR
-                                NOT (protocol_id <=> VALUES(protocol_id)) OR
-                                NOT (comments <=> VALUES(comments)) OR
-                                NOT (filename <=> VALUES(filename)),
-                                NOW(), updated_at
-                            )
-                        """,
-                        [
-                            row_id,
-                            row["observer_id"],
-                            row["group_id"],
-                            row["specimen_id"],
-                            row["original_id"],
-                            row["protocol_id"],
-                            row["comments"],
-                            row["filename"],
-                        ],
-                    )
-                    rc = cursor.rowcount
-                if row_id not in existing_sess_ids:
-                    counts["sessions_inserted"] += 1
-                elif rc == 2:
-                    counts["sessions_updated"] += 1
-            except Exception as e:
-                errors.append(
-                    f"Failed to insert session {row_id}: " f"{_format_db_error(e, row)}"
-                )
-
-        with open(scalar_path, newline="") as f:
-            scalar_rows = [
-                r
-                for r in csv_mod.DictReader(f)
-                if r["session_id"] not in skipped_session_ids
-            ]
-        scalar_ids = [r["id"] for r in scalar_rows]
-        existing_scalar_ids: set[str] = set()
-        for i in range(0, len(scalar_ids), 500):
-            chunk = scalar_ids[i : i + 500]
-            fmt = ",".join(["%s"] * len(chunk))
-            cursor.execute(f"SELECT id FROM data_scalar WHERE id IN ({fmt})", chunk)
-            existing_scalar_ids.update(str(r[0]) for r in cursor.fetchall())
-
-        for row in scalar_rows:
-            row_id = row["id"]
-            try:
-                with transaction.atomic():
-                    cursor.execute(
-                        """
-                        INSERT INTO data_scalar
-                            (id, session_id, variable_id, value, updated_at)
-                        VALUES (%s, %s, %s, %s, NOW())
-                        ON DUPLICATE KEY UPDATE
-                            value = VALUES(value),
-                            updated_at = IF(
-                                NOT (value <=> VALUES(value)),
-                                NOW(), updated_at
-                            )
-                        """,
-                        [
-                            row_id,
-                            row["session_id"],
-                            row["variable_id"],
-                            row["value"],
-                        ],
-                    )
-                    rc = cursor.rowcount
-                if row_id not in existing_scalar_ids:
-                    counts["scalars_inserted"] += 1
-                elif rc == 2:
-                    counts["scalars_updated"] += 1
-            except Exception as e:
-                errors.append(
-                    f"Failed to insert scalar {row_id}: " f"{_format_db_error(e, row)}"
-                )
-
-    return errors, counts
+    with open(sess_path, newline="") as f:
+        sess_rows = [
+            r for r in csv_mod.DictReader(f) if r["id"] not in skipped_session_ids
+        ]
+    with open(scalar_path, newline="") as f:
+        scalar_rows = [
+            r
+            for r in csv_mod.DictReader(f)
+            if r["session_id"] not in skipped_session_ids
+        ]
+    try:
+        sess_params = [
+            (
+                int(r["id"]),
+                _blank_to_none(r["observer_id"]),
+                r["specimen_id"],
+                _blank_to_none(r["protocol_id"]),
+                r["comments"],
+                r["filename"],
+                _blank_to_none(r["group_id"]),
+                _blank_to_none(r["original_id"]),
+            )
+            for r in sess_rows
+        ]
+        scalar_params = [
+            (int(r["id"]), r["session_id"], r["variable_id"], r["value"])
+            for r in scalar_rows
+        ]
+        with transaction.atomic(), connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT COUNT(DISTINCT specimen_id) FROM session "
+                f"WHERE {_TEETH_SESSIONS}"
+            )
+            counts["teeth_specimens_deleted"] = cursor.fetchone()[0]
+            cursor.execute(f"DELETE FROM data_scalar WHERE {_TEETH_SCALARS}")
+            counts["scalars_deleted"] = cursor.rowcount
+            cursor.execute(f"DELETE FROM session WHERE {_TEETH_SESSIONS}")
+            counts["sessions_deleted"] = cursor.rowcount
+            for table, params, what in (
+                ("session", sess_params, "sessions"),
+                ("data_scalar", scalar_params, "measurements"),
+            ):
+                cursor.execute(f"SELECT MIN(id) FROM {table}")
+                lowest_kept = cursor.fetchone()[0]
+                if params and lowest_kept is not None:
+                    highest_new = max(p[0] for p in params)
+                    if highest_new >= lowest_kept:
+                        raise ValueError(
+                            f"There are too many tooth {what}: their numbers would "
+                            f"reach {lowest_kept}, which the skull data already uses."
+                        )
+            _insert_in_chunks(
+                cursor,
+                "INSERT INTO session (id, observer_id, specimen_id, protocol_id,"
+                " comments, filename, group_id, original_id, updated_at)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW())",
+                sess_params,
+            )
+            counts["sessions_inserted"] = len(sess_params)
+            counts["teeth_specimens_inserted"] = len({p[2] for p in sess_params})
+            _insert_in_chunks(
+                cursor,
+                "INSERT INTO data_scalar (id, session_id, variable_id, value,"
+                " updated_at) VALUES (%s, %s, %s, %s, NOW())",
+                scalar_params,
+            )
+            counts["scalars_inserted"] = len(scalar_params)
+    except Exception as e:
+        return [f"Nothing was changed. {_format_db_error(e, {})}"], {
+            k: 0 for k in counts
+        }
+    return [], counts
 
 
 def _all_or_nothing(
@@ -1106,7 +1150,29 @@ def _run_script(job_id: str, table: str, csv_path: str, filename: str) -> None:
                 except OSError:
                     pass
             return
-        preview, missing, skipped = _preview_teeth_counts(sess_path, scalar_path)
+        reference_errors = _teeth_reference_errors(sess_path, scalar_path)
+        if reference_errors:
+            _write_job(
+                job_id,
+                {
+                    "done": True,
+                    "success": False,
+                    "errors": reference_errors,
+                    "filename": filename,
+                    "kind": "teeth",
+                },
+            )
+            for p in (csv_path, sess_path, scalar_path):
+                try:
+                    remove(p)
+                except OSError:
+                    pass
+            return
+        preview, missing, skipped, dropped = _preview_teeth_counts(
+            sess_path, scalar_path
+        )
+        with connection.cursor() as cursor:
+            comparison = compare_teeth(cursor, sess_path, scalar_path, set(skipped))
         _write_job(
             job_id,
             {
@@ -1117,6 +1183,9 @@ def _run_script(job_id: str, table: str, csv_path: str, filename: str) -> None:
                 "missing_specimens": missing,
                 "total_missing": len(missing),
                 "skipped_session_ids": skipped,
+                "dropped_specimens": dropped,
+                "total_dropped": len(dropped),
+                "comparison": comparison,
                 "sess_path": sess_path,
                 "scalar_path": scalar_path,
                 "filename": filename,
@@ -1211,6 +1280,7 @@ def _preview_locality_counts(
             compare_cols,
             csv_rows,
             rounded_cols={"latitude": 4, "longitude": 4},
+            name_col="locality_name",
             details=details,
         )
     return {"localities_insert": inserts, "localities_update": updates}
@@ -1394,6 +1464,7 @@ def _preview_country_counts(
             "country",
             ["country_name", "comments"],
             csv_rows,
+            name_col="country_name",
             details=details,
         )
     return {"countries_insert": inserts, "countries_update": updates}
@@ -1545,6 +1616,8 @@ class _SimpleUpload:
     self_references: tuple[str, ...] = ()
     # Columns where blank, NULL and 0 all mean "none"; stored as NULL.
     zero_is_none: tuple[str, ...] = ()
+    # The column that names a row, shown after the id in lists of changes.
+    name_column: str = ""
     # Columns that are set only when a new row is inserted, never updated.
     insert_only: dict[str, str] = field(default_factory=dict)
     # Turn a CSV value into the stored value, or raise ValueError(reason).
@@ -1588,6 +1661,7 @@ _INSTITUTE_UPLOAD = _SimpleUpload(
         "comments": "comments",
     },
     required=("institute_name",),
+    name_column="institute_name",
     defaults={"locality_id": "10000"},
     max_length={"abbr": 16, "institute_name": 255, "institute_department": 255},
     integers=("locality_id",),
@@ -1605,6 +1679,7 @@ _OBSERVER_UPLOAD = _SimpleUpload(
         "comments": "comments",
     },
     required=("researcher_name",),
+    name_column="researcher_name",
     max_length={"researcher_name": 255, "initials": 4},
 )
 
@@ -1623,6 +1698,7 @@ _TAXON_UPLOAD = _SimpleUpload(
         "comments": "comments",
     },
     required=("label", "taxonomic_rank_id"),
+    name_column="label",
     defaults={"parent_id": "0"},  # 0 means no parent.
     max_length={"label": 255},
     integers=("parent_id", "taxonomic_rank_id"),
@@ -1646,6 +1722,7 @@ _VARIABLE_UPLOAD = _SimpleUpload(
         "comments": "Comments",
     },
     required=("label", "laterality_id"),
+    name_column="label",
     max_length={"label": 32, "variable_name": 255},
     integers=("laterality_id", "datatype_id", "paired_with_id"),
     self_references=("paired_with_id",),
@@ -1785,6 +1862,7 @@ def _preview_simple_counts(
             list(spec.columns),
             _read_simple_csv(spec, csv_path),
             zero_is_none=spec.zero_is_none,
+            name_col=spec.name_column,
             details=details,
         )
     return {"insert": inserts, "update": updates}
@@ -2082,7 +2160,7 @@ def upload_status(request: HttpRequest, job_id: str) -> HttpResponse:
                 sess_path = job.get("sess_path", "")
                 scalar_path = job.get("scalar_path", "")
                 skipped = set(job.get("skipped_session_ids", []))
-                upsert_errors, counts = _upsert_teeth_data(
+                upsert_errors, counts = _replace_teeth_data(
                     sess_path, scalar_path, skipped
                 )
                 for p in (sess_path, scalar_path):
