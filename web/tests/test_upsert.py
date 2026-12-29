@@ -581,7 +581,7 @@ class PreviewMatchesUpsertSpecimenTest(TestCase):
 
 
 class UpsertSpecimenRollbackTest(TestCase):
-    """Verify that a row-level error doesn't roll back surrounding rows."""
+    """If any row fails, nothing from the file is saved."""
 
     def setUp(self) -> None:
         with connection.cursor() as c:
@@ -598,23 +598,78 @@ class UpsertSpecimenRollbackTest(TestCase):
             f.write(content)
         return _upsert_specimen_data(f.name)
 
-    def test_failed_row_does_not_roll_back_subsequent_rows(self) -> None:
-        # Row with id="BADID" causes a DB error (non-numeric PK).
-        # Rows 200 and 202 are valid and should still be written.
+    def _comments(self, specimen_id: int) -> str | None:
+        with connection.cursor() as c:
+            c.execute("SELECT comments FROM specimen WHERE id=%s", [specimen_id])
+            row = c.fetchone()
+        return row[0] if row else None
+
+    def test_a_failed_row_rolls_back_the_whole_file(self) -> None:
+        self._run(_spec_csv(_spec_row(id="200", comments="before")))
+        # Row id="BADID" causes a DB error (non-numeric key).
         csv = _spec_csv(
-            _spec_row(id="200", comments="first"),
+            _spec_row(id="200", comments="changed"),
             _spec_row(id="BADID"),
-            _spec_row(id="202", comments="third"),
+            _spec_row(id="202", comments="new"),
         )
         errors, counts = self._run(csv)
         self.assertEqual(len(errors), 1)
         self.assertIn("BADID", errors[0])
+        self.assertEqual(counts, {"specimens_inserted": 0, "specimens_updated": 0})
+        self.assertEqual(self._comments(200), "before")
+        self.assertIsNone(self._comments(202))
+
+    def test_every_failure_is_reported_not_just_the_first(self) -> None:
+        errors, _ = self._run(
+            _spec_csv(_spec_row(id="BAD1"), _spec_row(id="200"), _spec_row(id="BAD2"))
+        )
+        self.assertEqual(len(errors), 2)
+
+    def test_a_clean_file_is_saved(self) -> None:
+        errors, counts = self._run(_spec_csv(_spec_row(id="200", comments="ok")))
+        self.assertEqual(errors, [])
+        self.assertEqual(counts["specimens_inserted"], 1)
+        self.assertEqual(self._comments(200), "ok")
+
+
+class UpsertSpecimenUpdatedAtTest(TestCase):
+    def setUp(self) -> None:
         with connection.cursor() as c:
-            c.execute("SELECT comments FROM specimen WHERE id=200")
-            self.assertEqual(c.fetchone()[0], "first")
-            c.execute("SELECT comments FROM specimen WHERE id=202")
-            self.assertEqual(c.fetchone()[0], "third")
-        self.assertEqual(counts["specimens_inserted"], 2)
+            c.execute("SET FOREIGN_KEY_CHECKS=0")
+
+    def tearDown(self) -> None:
+        with connection.cursor() as c:
+            c.execute("SET FOREIGN_KEY_CHECKS=1")
+
+    def _upload(self, row: str) -> None:
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".specimen.csv", delete=False
+        ) as f:
+            f.write(_spec_csv(row))
+        _upsert_specimen_data(f.name)
+
+    def _updated_at(self) -> object:
+        with connection.cursor() as c:
+            c.execute("SELECT updated_at FROM specimen WHERE id=200")
+            return c.fetchone()[0]
+
+    def _age_the_row(self) -> None:
+        with connection.cursor() as c:
+            c.execute(
+                "UPDATE specimen SET updated_at='2020-01-01 00:00:00' WHERE id=200"
+            )
+
+    def test_a_changed_value_bumps_updated_at(self) -> None:
+        self._upload(_spec_row(id="200", comments="a"))
+        self._age_the_row()
+        self._upload(_spec_row(id="200", comments="b"))
+        self.assertNotEqual(str(self._updated_at()), "2020-01-01 00:00:00")
+
+    def test_an_unchanged_row_leaves_updated_at_alone(self) -> None:
+        self._upload(_spec_row(id="200", comments="a"))
+        self._age_the_row()
+        self._upload(_spec_row(id="200", comments="a"))
+        self.assertEqual(str(self._updated_at()), "2020-01-01 00:00:00")
 
 
 class UpsertTeethRollbackTest(TestCase):

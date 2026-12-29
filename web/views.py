@@ -9,6 +9,7 @@ from csv import DictWriter
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
+from functools import wraps
 from os import mkdir, path, remove
 from typing import Any, Callable, Dict, List, Tuple, cast
 
@@ -852,6 +853,27 @@ def _upsert_teeth_data(
     return errors, counts
 
 
+def _all_or_nothing(
+    upsert: Callable[..., tuple[list[str], dict[str, int]]],
+) -> Callable[..., tuple[list[str], dict[str, int]]]:
+    """
+    Run an upsert in one transaction. Rows that fail are reported as errors,
+    and if there are any the whole file is rolled back and the counts are zero.
+    """
+
+    @wraps(upsert)
+    def wrapper(*args: Any, **kwargs: Any) -> tuple[list[str], dict[str, int]]:
+        with transaction.atomic():
+            errors, counts = upsert(*args, **kwargs)
+            if errors:
+                transaction.set_rollback(True)
+                counts = {key: 0 for key in counts}
+        return errors, counts
+
+    return wrapper
+
+
+@_all_or_nothing
 def _upsert_specimen_data(
     specimen_path: str,
 ) -> tuple[list[str], dict[str, int]]:
@@ -890,17 +912,7 @@ def _upsert_specimen_data(
                              taxonomic_type_id, comments, updated_at)
                         VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
                         ON DUPLICATE KEY UPDATE
-                            hypocode = VALUES(hypocode),
-                            taxon_id = VALUES(taxon_id),
-                            institute_id = VALUES(institute_id),
-                            catalog_number = VALUES(catalog_number),
-                            mass = VALUES(mass),
-                            locality_id = VALUES(locality_id),
-                            sex_id = VALUES(sex_id),
-                            fossil_id = VALUES(fossil_id),
-                            captive_id = VALUES(captive_id),
-                            taxonomic_type_id = VALUES(taxonomic_type_id),
-                            comments = VALUES(comments),
+                            -- First, so it compares the old values.
                             updated_at = IF(
                                 NOT (hypocode <=> VALUES(hypocode)) OR
                                 NOT (taxon_id <=> VALUES(taxon_id)) OR
@@ -914,7 +926,18 @@ def _upsert_specimen_data(
                                 NOT (taxonomic_type_id <=> VALUES(taxonomic_type_id)) OR
                                 NOT (comments <=> VALUES(comments)),
                                 NOW(), updated_at
-                            )
+                            ),
+                            hypocode = VALUES(hypocode),
+                            taxon_id = VALUES(taxon_id),
+                            institute_id = VALUES(institute_id),
+                            catalog_number = VALUES(catalog_number),
+                            mass = VALUES(mass),
+                            locality_id = VALUES(locality_id),
+                            sex_id = VALUES(sex_id),
+                            fossil_id = VALUES(fossil_id),
+                            captive_id = VALUES(captive_id),
+                            taxonomic_type_id = VALUES(taxonomic_type_id),
+                            comments = VALUES(comments)
                         """,
                         [
                             row_id,
@@ -1202,6 +1225,7 @@ def _preview_locality_counts(csv_path: str) -> dict[str, int]:
     return {"localities_insert": inserts, "localities_update": updates}
 
 
+@_all_or_nothing
 def _upsert_locality_data(csv_path: str) -> tuple[list[str], dict[str, int]]:
     errors: list[str] = []
     counts = {"localities_inserted": 0, "localities_updated": 0}
@@ -1408,6 +1432,7 @@ def _preview_country_counts(csv_path: str) -> dict[str, int]:
     return {"countries_insert": inserts, "countries_update": updates}
 
 
+@_all_or_nothing
 def _upsert_country_data(csv_path: str) -> tuple[list[str], dict[str, int]]:
     errors: list[str] = []
     counts = {"countries_inserted": 0, "countries_updated": 0}
@@ -1793,6 +1818,7 @@ def _preview_simple_counts(spec: _SimpleUpload, csv_path: str) -> dict[str, int]
     return {"insert": inserts, "update": updates}
 
 
+@_all_or_nothing
 def _upsert_simple_data(
     spec: _SimpleUpload, csv_path: str
 ) -> tuple[list[str], dict[str, int]]:
