@@ -540,7 +540,8 @@ class PreviewChangedRowDetailsTest(TestCase):
         self.assertEqual(preview["specimens_update"], 1)
         self.assertEqual(preview["specimens_insert"], 1)
         self.assertEqual(
-            details, ["200: mass '500.00000' -> '8164.62'; comments 'a' -> 'b'"]
+            details,
+            ["200 (XYZ001): mass '500.00000' -> '8164.62'; comments 'a' -> 'b'"],
         )
 
     def test_unchanged_rows_are_not_listed(self) -> None:
@@ -681,3 +682,26 @@ class DoneAndCancelRedirectTest(TestCase):
 
     def test_cancel_still_returns_to_the_same_upload_page(self) -> None:
         self.assertEqual(self._post("cancel"), "/admin/upload/specimen/")
+
+
+class ChangedRowNamesTest(TestCase):
+    def test_a_name_follows_the_id_unless_the_name_is_what_changed(self) -> None:
+        with connection.cursor() as c:
+            c.execute(
+                "INSERT INTO country (id, country_name, comments) VALUES "
+                "(911, 'Algeria', 'a'), (912, 'Chad', 'b')"
+            )
+        with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False) as f:
+            f.write(
+                "uniqueid,country name,Comments\n911,Algeria,changed\n912,Tchad,b\n"
+            )
+        self.addCleanup(os.unlink, f.name)
+        details: list[str] = []
+        _preview_country_counts(f.name, details)
+        self.assertEqual(
+            details,
+            [
+                "911 (Algeria): comments 'a' -> 'changed'",
+                "912: country_name 'Chad' -> 'Tchad'",
+            ],
+        )

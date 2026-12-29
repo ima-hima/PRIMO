@@ -561,6 +561,7 @@ def _preview_counts_via_db(
     zero_is_none: tuple[str, ...] = (),
     numeric_cols: tuple[str, ...] = (),
     rounded_cols: dict[str, int] | None = None,
+    name_col: str | None = None,
     details: list[str] | None = None,
 ) -> tuple[int, int]:
     """
@@ -570,7 +571,8 @@ def _preview_counts_via_db(
     so 500 equals 500.00000.  Columns in rounded_cols (name -> decimal places)
     compare as numbers rounded to that many places.  Returns (inserts,
     updates).  If details is given, a line for each changed row, with its old
-    and new values, is added to it.
+    and new values, is added to it.  name_col is the column that names a row;
+    its value follows the id unless that column is itself what changed.
     """
     if not csv_rows:
         return 0, 0
@@ -589,7 +591,10 @@ def _preview_counts_via_db(
 
     # Fetch existing rows and compare field-by-field in Python.
     updates = 0
-    col_sql = ", ".join(f"`{c}`" for c in ["id"] + compare_cols)
+    select_cols = ["id"] + compare_cols
+    if name_col and name_col not in compare_cols:
+        select_cols.append(name_col)
+    col_sql = ", ".join(f"`{c}`" for c in select_cols)
     existing_list = list(existing_ids)
     for i in range(0, len(existing_list), batch):
         chunk = existing_list[i : i + batch]
@@ -600,6 +605,7 @@ def _preview_counts_via_db(
             db = dict(zip(cols, db_row))
             csv = csv_by_id[str(db["id"])]
             changes = []
+            changed_cols = []
             for col in compare_cols:
                 db_val = "" if db[col] is None else str(db[col]).strip()
                 if col in zero_is_none and db_val == "0":
@@ -621,14 +627,19 @@ def _preview_counts_via_db(
                     except ValueError:
                         pass
                 if db_val != csv_val:
+                    changed_cols.append(col)
                     changes.append(f"{col} {db_val[:60]!r} -> {csv_val[:60]!r}")
             if changes:
                 updates += 1
                 if details is not None:
-                    details.append(f"{db['id']}: " + "; ".join(changes))
+                    name = str(db.get(name_col) or "").strip() if name_col else ""
+                    who = str(db["id"])
+                    if name and name_col not in changed_cols:
+                        who += f" ({name[:40]})"
+                    details.append(f"{who}: " + "; ".join(changes))
 
     if details is not None:
-        details.sort(key=lambda line: int(line.split(":", 1)[0]))
+        details.sort(key=lambda line: int(line.split(" ", 1)[0].rstrip(":")))
     return inserts, updates
 
 
@@ -710,6 +721,7 @@ def _preview_specimen_counts(
             compare_cols,
             csv_rows,
             numeric_cols=("mass",),
+            name_col="hypocode",
             details=details,
         )
     return {"specimens_insert": inserts, "specimens_update": updates}
@@ -1254,6 +1266,7 @@ def _preview_locality_counts(
             compare_cols,
             csv_rows,
             rounded_cols={"latitude": 4, "longitude": 4},
+            name_col="locality_name",
             details=details,
         )
     return {"localities_insert": inserts, "localities_update": updates}
@@ -1437,6 +1450,7 @@ def _preview_country_counts(
             "country",
             ["country_name", "comments"],
             csv_rows,
+            name_col="country_name",
             details=details,
         )
     return {"countries_insert": inserts, "countries_update": updates}
@@ -1588,6 +1602,8 @@ class _SimpleUpload:
     self_references: tuple[str, ...] = ()
     # Columns where blank, NULL and 0 all mean "none"; stored as NULL.
     zero_is_none: tuple[str, ...] = ()
+    # The column that names a row, shown after the id in lists of changes.
+    name_column: str = ""
     # Columns that are set only when a new row is inserted, never updated.
     insert_only: dict[str, str] = field(default_factory=dict)
     # Turn a CSV value into the stored value, or raise ValueError(reason).
@@ -1631,6 +1647,7 @@ _INSTITUTE_UPLOAD = _SimpleUpload(
         "comments": "comments",
     },
     required=("institute_name",),
+    name_column="institute_name",
     defaults={"locality_id": "10000"},
     max_length={"abbr": 16, "institute_name": 255, "institute_department": 255},
     integers=("locality_id",),
@@ -1648,6 +1665,7 @@ _OBSERVER_UPLOAD = _SimpleUpload(
         "comments": "comments",
     },
     required=("researcher_name",),
+    name_column="researcher_name",
     max_length={"researcher_name": 255, "initials": 4},
 )
 
@@ -1666,6 +1684,7 @@ _TAXON_UPLOAD = _SimpleUpload(
         "comments": "comments",
     },
     required=("label", "taxonomic_rank_id"),
+    name_column="label",
     defaults={"parent_id": "0"},  # 0 means no parent.
     max_length={"label": 255},
     integers=("parent_id", "taxonomic_rank_id"),
@@ -1689,6 +1708,7 @@ _VARIABLE_UPLOAD = _SimpleUpload(
         "comments": "Comments",
     },
     required=("label", "laterality_id"),
+    name_column="label",
     max_length={"label": 32, "variable_name": 255},
     integers=("laterality_id", "datatype_id", "paired_with_id"),
     self_references=("paired_with_id",),
@@ -1828,6 +1848,7 @@ def _preview_simple_counts(
             list(spec.columns),
             _read_simple_csv(spec, csv_path),
             zero_is_none=spec.zero_is_none,
+            name_col=spec.name_column,
             details=details,
         )
     return {"insert": inserts, "update": updates}
