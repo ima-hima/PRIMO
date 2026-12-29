@@ -8,6 +8,8 @@ import uuid
 from csv import DictWriter
 from dataclasses import dataclass, field
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
+from functools import wraps
 from os import mkdir, path, remove
 from typing import Any, Callable, Dict, List, Tuple, cast
 
@@ -556,11 +558,15 @@ def _preview_counts_via_db(
     csv_rows: list[dict],
     batch: int = 500,
     zero_is_none: tuple[str, ...] = (),
+    numeric_cols: tuple[str, ...] = (),
+    details: list[str] | None = None,
 ) -> tuple[int, int]:
     """
     Count true inserts and actual-change updates by comparing CSV rows against
     the DB in batches.  Fetches DB rows and compares in Python to avoid
-    MySQL type-coercion surprises.  Returns (inserts, updates).
+    MySQL type-coercion surprises.  Columns in numeric_cols compare as numbers,
+    so 500 equals 500.00000.  Returns (inserts, updates).  If details is given,
+    a line for each changed row, with its old and new values, is added to it.
     """
     if not csv_rows:
         return 0, 0
@@ -589,15 +595,27 @@ def _preview_counts_via_db(
         for db_row in cursor.fetchall():
             db = dict(zip(cols, db_row))
             csv = csv_by_id[str(db["id"])]
+            changes = []
             for col in compare_cols:
                 db_val = "" if db[col] is None else str(db[col]).strip()
                 if col in zero_is_none and db_val == "0":
                     db_val = ""
                 csv_val = (csv.get(col) or "").strip()
+                if col in numeric_cols and db_val and csv_val:
+                    try:
+                        if Decimal(db_val) == Decimal(csv_val):
+                            continue
+                    except InvalidOperation:
+                        pass
                 if db_val != csv_val:
-                    updates += 1
-                    break
+                    changes.append(f"{col} {db_val[:60]!r} -> {csv_val[:60]!r}")
+            if changes:
+                updates += 1
+                if details is not None:
+                    details.append(f"{db['id']}: " + "; ".join(changes))
 
+    if details is not None:
+        details.sort(key=lambda line: int(line.split(":", 1)[0]))
     return inserts, updates
 
 
@@ -652,7 +670,9 @@ def _preview_teeth_counts(
     )
 
 
-def _preview_specimen_counts(specimen_path: str) -> dict[str, int]:
+def _preview_specimen_counts(
+    specimen_path: str, details: list[str] | None = None
+) -> dict[str, int]:
     """Count what _would_ be inserted/updated for specimens without touching the DB."""
 
     compare_cols = [
@@ -672,7 +692,12 @@ def _preview_specimen_counts(specimen_path: str) -> dict[str, int]:
         csv_rows = list(csv_mod.DictReader(f))
     with connection.cursor() as cursor:
         inserts, updates = _preview_counts_via_db(
-            cursor, "specimen", compare_cols, csv_rows
+            cursor,
+            "specimen",
+            compare_cols,
+            csv_rows,
+            numeric_cols=("mass",),
+            details=details,
         )
     return {"specimens_insert": inserts, "specimens_update": updates}
 
@@ -843,6 +868,27 @@ def _upsert_teeth_data(
     return errors, counts
 
 
+def _all_or_nothing(
+    upsert: Callable[..., tuple[list[str], dict[str, int]]],
+) -> Callable[..., tuple[list[str], dict[str, int]]]:
+    """
+    Run an upsert in one transaction. Rows that fail are reported as errors,
+    and if there are any the whole file is rolled back and the counts are zero.
+    """
+
+    @wraps(upsert)
+    def wrapper(*args: Any, **kwargs: Any) -> tuple[list[str], dict[str, int]]:
+        with transaction.atomic():
+            errors, counts = upsert(*args, **kwargs)
+            if errors:
+                transaction.set_rollback(True)
+                counts = {key: 0 for key in counts}
+        return errors, counts
+
+    return wrapper
+
+
+@_all_or_nothing
 def _upsert_specimen_data(
     specimen_path: str,
 ) -> tuple[list[str], dict[str, int]]:
@@ -881,17 +927,7 @@ def _upsert_specimen_data(
                              taxonomic_type_id, comments, updated_at)
                         VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
                         ON DUPLICATE KEY UPDATE
-                            hypocode = VALUES(hypocode),
-                            taxon_id = VALUES(taxon_id),
-                            institute_id = VALUES(institute_id),
-                            catalog_number = VALUES(catalog_number),
-                            mass = VALUES(mass),
-                            locality_id = VALUES(locality_id),
-                            sex_id = VALUES(sex_id),
-                            fossil_id = VALUES(fossil_id),
-                            captive_id = VALUES(captive_id),
-                            taxonomic_type_id = VALUES(taxonomic_type_id),
-                            comments = VALUES(comments),
+                            -- First, so it compares the old values.
                             updated_at = IF(
                                 NOT (hypocode <=> VALUES(hypocode)) OR
                                 NOT (taxon_id <=> VALUES(taxon_id)) OR
@@ -905,7 +941,18 @@ def _upsert_specimen_data(
                                 NOT (taxonomic_type_id <=> VALUES(taxonomic_type_id)) OR
                                 NOT (comments <=> VALUES(comments)),
                                 NOW(), updated_at
-                            )
+                            ),
+                            hypocode = VALUES(hypocode),
+                            taxon_id = VALUES(taxon_id),
+                            institute_id = VALUES(institute_id),
+                            catalog_number = VALUES(catalog_number),
+                            mass = VALUES(mass),
+                            locality_id = VALUES(locality_id),
+                            sex_id = VALUES(sex_id),
+                            fossil_id = VALUES(fossil_id),
+                            captive_id = VALUES(captive_id),
+                            taxonomic_type_id = VALUES(taxonomic_type_id),
+                            comments = VALUES(comments)
                         """,
                         [
                             row_id,
@@ -965,7 +1012,8 @@ def _run_specimen_script(job_id: str, csv_path: str, filename: str) -> None:
                 except OSError:
                     pass
             return
-        preview = _preview_specimen_counts(out_path)
+        changed_rows: list[str] = []
+        preview = _preview_specimen_counts(out_path, changed_rows)
         _write_job(
             job_id,
             {
@@ -973,6 +1021,7 @@ def _run_specimen_script(job_id: str, csv_path: str, filename: str) -> None:
                 "success": True,
                 "errors": [],
                 "preview": preview,
+                "changed_rows": changed_rows,
                 "specimen_path": out_path,
                 "filename": filename,
                 "kind": "specimen",
@@ -1193,6 +1242,7 @@ def _preview_locality_counts(csv_path: str) -> dict[str, int]:
     return {"localities_insert": inserts, "localities_update": updates}
 
 
+@_all_or_nothing
 def _upsert_locality_data(csv_path: str) -> tuple[list[str], dict[str, int]]:
     errors: list[str] = []
     counts = {"localities_inserted": 0, "localities_updated": 0}
@@ -1399,6 +1449,7 @@ def _preview_country_counts(csv_path: str) -> dict[str, int]:
     return {"countries_insert": inserts, "countries_update": updates}
 
 
+@_all_or_nothing
 def _upsert_country_data(csv_path: str) -> tuple[list[str], dict[str, int]]:
     errors: list[str] = []
     counts = {"countries_inserted": 0, "countries_updated": 0}
@@ -1772,7 +1823,9 @@ def _check_self_references(
     return errors
 
 
-def _preview_simple_counts(spec: _SimpleUpload, csv_path: str) -> dict[str, int]:
+def _preview_simple_counts(
+    spec: _SimpleUpload, csv_path: str, details: list[str] | None = None
+) -> dict[str, int]:
     with connection.cursor() as cursor:
         inserts, updates = _preview_counts_via_db(
             cursor,
@@ -1780,10 +1833,12 @@ def _preview_simple_counts(spec: _SimpleUpload, csv_path: str) -> dict[str, int]
             list(spec.columns),
             _read_simple_csv(spec, csv_path),
             zero_is_none=spec.zero_is_none,
+            details=details,
         )
     return {"insert": inserts, "update": updates}
 
 
+@_all_or_nothing
 def _upsert_simple_data(
     spec: _SimpleUpload, csv_path: str
 ) -> tuple[list[str], dict[str, int]]:
@@ -1884,6 +1939,8 @@ def _upload_simple_csv(request: HttpRequest, spec: _SimpleUpload) -> HttpRespons
                         },
                     )
                 else:
+                    changed_rows: list[str] = []
+                    preview = _preview_simple_counts(spec, tmp_path, changed_rows)
                     _write_job(
                         job_id,
                         {
@@ -1891,7 +1948,8 @@ def _upload_simple_csv(request: HttpRequest, spec: _SimpleUpload) -> HttpRespons
                             "done": True,
                             "success": True,
                             "errors": [],
-                            "preview": _preview_simple_counts(spec, tmp_path),
+                            "preview": preview,
+                            "changed_rows": changed_rows,
                             "simple_path": tmp_path,
                         },
                     )
@@ -2088,6 +2146,7 @@ def upload_status(request: HttpRequest, job_id: str) -> HttpResponse:
                 "label": job.get("label", ""),
                 "noun": job.get("noun", ""),
                 "upload_url": job.get("upload_url", ""),
+                "changed_rows": job.get("changed_rows", []),
                 "confirmed": True,
             }
             _write_job(job_id, confirmed_job)
@@ -2882,7 +2941,8 @@ def set_up_sql_query(
             "institute.abbr AS collection_acronym",
             "specimen.catalog_number AS catalog_number",
             "taxon.label AS taxon_label",
-            "specimen.mass AS mass",
+            # Show 8164.62000 as 8164.62 and 500.00000 as 500.
+            "TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM specimen.mass)) AS mass",
             "sex.label AS sex_type",
             'COALESCE(taxonomic_type.taxonomic_type, "") AS taxonomic_type',
             "fossil.label AS fossil_or_extant",

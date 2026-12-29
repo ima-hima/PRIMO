@@ -19,6 +19,12 @@ Localities updated: {{ job.counts.localities_updated }}{% endif %}{% if job.coun
 Countries updated: {{ job.counts.countries_updated }}{% endif %}{% if job.label %}{{ job.label }} inserted: {{ job.counts.inserted }}
 {{ job.label }} updated: {{ job.counts.updated }}{% endif %}</pre>
     {% endif %}
+    {% if job.changed_rows %}
+    <details>
+        <summary>Show the {{ job.changed_rows|length }} changed row(s), with old and new values</summary>
+        {% include "admin/_id_list.html" with ids=job.changed_rows %}
+    </details>
+    {% endif %}
     <p><a href="{% if job.upload_url %}{{ job.upload_url }}{% elif job.kind == 'specimen' %}{% url 'upload_specimen_csv' %}{% elif job.kind == 'locality' %}{% url 'upload_locality_csv' %}{% elif job.kind == 'country' %}{% url 'upload_country_csv' %}{% else %}{% url 'upload_csv' %}{% endif %}">Upload another file</a></p>
     {% else %}
     {% if job.preview %}
@@ -28,6 +34,12 @@ Countries updated: {{ job.counts.countries_updated }}{% endif %}{% if job.label 
     {% if job.missing_specimens %}
     <p class="errornote">Warning: {{ job.total_missing }} specimen ID(s) not found in the database — sessions referencing them will be skipped.</p>
     {% include "admin/_id_list.html" with ids=job.missing_specimens %}
+    {% endif %}
+    {% if job.changed_rows %}
+    <details>
+        <summary>Show the {{ job.changed_rows|length }} changed row(s), with old and new values</summary>
+        {% include "admin/_id_list.html" with ids=job.changed_rows %}
+    </details>
     {% endif %}
     <pre>{% if p.sessions_insert is not None %}Sessions to insert: {{ p.sessions_insert }}
 Sessions to update: {{ p.sessions_update }}

@@ -1,6 +1,7 @@
 import os
 import tempfile
 from contextlib import contextmanager
+from decimal import Decimal
 from typing import Generator
 
 from django.db import connection
@@ -403,7 +404,45 @@ class UpsertSpecimenDataTest(TestCase):
         self.assertEqual(counts["specimens_updated"], 1)
         with connection.cursor() as c:
             c.execute("SELECT mass FROM specimen WHERE id=200")
-            self.assertEqual(str(c.fetchone()[0]), "200")
+            self.assertEqual(c.fetchone()[0], Decimal("200"))
+
+    def test_mass_keeps_its_decimals(self) -> None:
+        self._run(_spec_csv(_spec_row(id="200", mass="8164.62")))
+        self._run(_spec_csv(_spec_row(id="201", hypo="XYZ002", mass="17690.28395")))
+        with connection.cursor() as c:
+            c.execute("SELECT mass FROM specimen WHERE id IN (200, 201) ORDER BY id")
+            self.assertEqual(
+                [r[0] for r in c.fetchall()],
+                [Decimal("8164.62"), Decimal("17690.28395")],
+            )
+
+    def test_reuploading_the_same_decimal_mass_is_not_an_update(self) -> None:
+        content = _spec_csv(_spec_row(id="200", mass="8164.62"))
+        path = tempfile.NamedTemporaryFile(
+            mode="w", suffix=".specimen.csv", delete=False
+        )
+        path.write(content)
+        path.close()
+        _upsert_specimen_data(path.name)
+        self.assertEqual(_preview_specimen_counts(path.name)["specimens_update"], 0)
+        _, counts = _upsert_specimen_data(path.name)
+        self.assertEqual(counts["specimens_updated"], 0)
+
+    def test_query_output_trims_trailing_zeros_from_mass(self) -> None:
+        with connection.cursor() as c:
+            for stored, shown in (
+                ("500", "500"),
+                ("8164.62", "8164.62"),
+                ("90700", "90700"),
+                ("0", "0"),
+                ("17690.28395", "17690.28395"),
+            ):
+                c.execute(
+                    "SELECT TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM "
+                    "CAST(%s AS DECIMAL(14,5))))",
+                    [stored],
+                )
+                self.assertEqual(c.fetchone()[0], shown)
 
     def test_inserts_multiple(self) -> None:
         errors, counts = self._run(
@@ -542,7 +581,7 @@ class PreviewMatchesUpsertSpecimenTest(TestCase):
 
 
 class UpsertSpecimenRollbackTest(TestCase):
-    """Verify that a row-level error doesn't roll back surrounding rows."""
+    """If any row fails, nothing from the file is saved."""
 
     def setUp(self) -> None:
         with connection.cursor() as c:
@@ -559,23 +598,78 @@ class UpsertSpecimenRollbackTest(TestCase):
             f.write(content)
         return _upsert_specimen_data(f.name)
 
-    def test_failed_row_does_not_roll_back_subsequent_rows(self) -> None:
-        # Row with id="BADID" causes a DB error (non-numeric PK).
-        # Rows 200 and 202 are valid and should still be written.
+    def _comments(self, specimen_id: int) -> str | None:
+        with connection.cursor() as c:
+            c.execute("SELECT comments FROM specimen WHERE id=%s", [specimen_id])
+            row = c.fetchone()
+        return row[0] if row else None
+
+    def test_a_failed_row_rolls_back_the_whole_file(self) -> None:
+        self._run(_spec_csv(_spec_row(id="200", comments="before")))
+        # Row id="BADID" causes a DB error (non-numeric key).
         csv = _spec_csv(
-            _spec_row(id="200", comments="first"),
+            _spec_row(id="200", comments="changed"),
             _spec_row(id="BADID"),
-            _spec_row(id="202", comments="third"),
+            _spec_row(id="202", comments="new"),
         )
         errors, counts = self._run(csv)
         self.assertEqual(len(errors), 1)
         self.assertIn("BADID", errors[0])
+        self.assertEqual(counts, {"specimens_inserted": 0, "specimens_updated": 0})
+        self.assertEqual(self._comments(200), "before")
+        self.assertIsNone(self._comments(202))
+
+    def test_every_failure_is_reported_not_just_the_first(self) -> None:
+        errors, _ = self._run(
+            _spec_csv(_spec_row(id="BAD1"), _spec_row(id="200"), _spec_row(id="BAD2"))
+        )
+        self.assertEqual(len(errors), 2)
+
+    def test_a_clean_file_is_saved(self) -> None:
+        errors, counts = self._run(_spec_csv(_spec_row(id="200", comments="ok")))
+        self.assertEqual(errors, [])
+        self.assertEqual(counts["specimens_inserted"], 1)
+        self.assertEqual(self._comments(200), "ok")
+
+
+class UpsertSpecimenUpdatedAtTest(TestCase):
+    def setUp(self) -> None:
         with connection.cursor() as c:
-            c.execute("SELECT comments FROM specimen WHERE id=200")
-            self.assertEqual(c.fetchone()[0], "first")
-            c.execute("SELECT comments FROM specimen WHERE id=202")
-            self.assertEqual(c.fetchone()[0], "third")
-        self.assertEqual(counts["specimens_inserted"], 2)
+            c.execute("SET FOREIGN_KEY_CHECKS=0")
+
+    def tearDown(self) -> None:
+        with connection.cursor() as c:
+            c.execute("SET FOREIGN_KEY_CHECKS=1")
+
+    def _upload(self, row: str) -> None:
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".specimen.csv", delete=False
+        ) as f:
+            f.write(_spec_csv(row))
+        _upsert_specimen_data(f.name)
+
+    def _updated_at(self) -> object:
+        with connection.cursor() as c:
+            c.execute("SELECT updated_at FROM specimen WHERE id=200")
+            return c.fetchone()[0]
+
+    def _age_the_row(self) -> None:
+        with connection.cursor() as c:
+            c.execute(
+                "UPDATE specimen SET updated_at='2020-01-01 00:00:00' WHERE id=200"
+            )
+
+    def test_a_changed_value_bumps_updated_at(self) -> None:
+        self._upload(_spec_row(id="200", comments="a"))
+        self._age_the_row()
+        self._upload(_spec_row(id="200", comments="b"))
+        self.assertNotEqual(str(self._updated_at()), "2020-01-01 00:00:00")
+
+    def test_an_unchanged_row_leaves_updated_at_alone(self) -> None:
+        self._upload(_spec_row(id="200", comments="a"))
+        self._age_the_row()
+        self._upload(_spec_row(id="200", comments="a"))
+        self.assertEqual(str(self._updated_at()), "2020-01-01 00:00:00")
 
 
 class UpsertTeethRollbackTest(TestCase):
@@ -721,3 +815,74 @@ class CountryPreviewMatchesUpsertTest(TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(preview, {"countries_insert": 1, "countries_update": 1})
         self.assertEqual(counts, {"countries_inserted": 1, "countries_updated": 1})
+
+
+class PreviewChangedRowDetailsTest(TestCase):
+    def setUp(self) -> None:
+        with connection.cursor() as c:
+            c.execute("SET FOREIGN_KEY_CHECKS=0")
+
+    def tearDown(self) -> None:
+        with connection.cursor() as c:
+            c.execute("SET FOREIGN_KEY_CHECKS=1")
+
+    def _path(self, *rows: str) -> str:
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".specimen.csv", delete=False
+        ) as f:
+            f.write(_spec_csv(*rows))
+            return f.name
+
+    def test_lists_each_changed_column_with_old_and_new_values(self) -> None:
+        _upsert_specimen_data(self._path(_spec_row(id="200", comments="a", mass="500")))
+        details: list[str] = []
+        preview = _preview_specimen_counts(
+            self._path(
+                _spec_row(id="200", comments="b", mass="8164.62"),
+                _spec_row(id="201", hypo="XYZ002"),
+            ),
+            details,
+        )
+        self.assertEqual(preview["specimens_update"], 1)
+        self.assertEqual(preview["specimens_insert"], 1)
+        self.assertEqual(
+            details, ["200: mass '500.00000' -> '8164.62'; comments 'a' -> 'b'"]
+        )
+
+    def test_unchanged_rows_are_not_listed(self) -> None:
+        path = self._path(_spec_row(id="200", mass="500.00"))
+        _upsert_specimen_data(path)
+        details: list[str] = []
+        _preview_specimen_counts(path, details)
+        self.assertEqual(details, [])
+
+
+class ConfirmedPageChangedRowsTest(TestCase):
+    def _page(self, job: dict) -> str:
+        from django.contrib.auth.models import User
+        from django.urls import reverse
+
+        from web.views import _write_job  # type: ignore[attr-defined]
+
+        self.client.force_login(
+            User.objects.create_user("rows_staff", password="pw", is_staff=True)
+        )
+        _write_job("confirmedrows", job)
+        return self.client.get(
+            reverse("upload_status", kwargs={"job_id": "confirmedrows"})
+        ).content.decode()
+
+    def test_the_result_page_lists_the_changed_rows(self) -> None:
+        html = self._page(
+            {
+                "done": True,
+                "success": True,
+                "errors": [],
+                "confirmed": True,
+                "kind": "specimen",
+                "counts": {"specimens_inserted": 0, "specimens_updated": 1},
+                "changed_rows": ["200: comments 'a' -> 'b'"],
+            }
+        )
+        self.assertIn("Show the 1 changed row(s)", html)
+        self.assertIn("200: comments", html)
