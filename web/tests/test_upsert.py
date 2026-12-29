@@ -11,6 +11,7 @@ from web.views import (  # type: ignore[attr-defined]
     _find_missing_specimens,
     _format_db_error,
     _preview_country_counts,
+    _preview_locality_counts,
     _preview_specimen_counts,
     _preview_teeth_counts,
     _upsert_country_data,
@@ -886,3 +887,57 @@ class ConfirmedPageChangedRowsTest(TestCase):
         )
         self.assertIn("Show the 1 changed row(s)", html)
         self.assertIn("200: comments", html)
+
+
+class LocalityAndCountryChangedRowsTest(TestCase):
+    def setUp(self) -> None:
+        with connection.cursor() as c:
+            c.execute("SET FOREIGN_KEY_CHECKS=0")
+
+    def tearDown(self) -> None:
+        with connection.cursor() as c:
+            c.execute("SET FOREIGN_KEY_CHECKS=1")
+
+    def _csv(self, text: str) -> str:
+        with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False) as f:
+            f.write(text)
+        self.addCleanup(os.unlink, f.name)
+        return f.name
+
+    def test_country_lists_changed_rows(self) -> None:
+        with connection.cursor() as c:
+            c.execute(
+                "INSERT INTO country (id, country_name, comments) VALUES "
+                "(901, 'Same', ''), (903, 'Old', '')"
+            )
+        details: list[str] = []
+        preview = _preview_country_counts(
+            self._csv(
+                "uniqueid,country name,Comments\n901,Same,\n903,New,\n904,Added,\n"
+            ),
+            details,
+        )
+        self.assertEqual(preview, {"countries_insert": 1, "countries_update": 1})
+        self.assertEqual(details, ["903: country_name 'Old' -> 'New'"])
+
+    def test_locality_lists_changed_rows_and_ignores_tiny_coordinate_noise(
+        self,
+    ) -> None:
+        with connection.cursor() as c:
+            c.execute(
+                "INSERT INTO locality (id, locality_name, continent_id, country_id,"
+                " latitude, longitude, comments) VALUES"
+                " (801, 'A', 1, 1, 12.34561, 5.0, ''),"
+                " (802, 'B', 1, 1, 1.0, 2.0, '')"
+            )
+        details: list[str] = []
+        preview = _preview_locality_counts(
+            self._csv(
+                "id,locality_name,cont,countryID,latitude,longitud,comments\n"
+                "801,A,1,1,12.34562,5.0,\n"
+                "802,B2,1,1,1.0,2.0,\n"
+            ),
+            details,
+        )
+        self.assertEqual(preview, {"localities_insert": 0, "localities_update": 1})
+        self.assertEqual(details, ["802: locality_name 'B' -> 'B2'"])

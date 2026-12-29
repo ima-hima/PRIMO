@@ -559,14 +559,17 @@ def _preview_counts_via_db(
     batch: int = 500,
     zero_is_none: tuple[str, ...] = (),
     numeric_cols: tuple[str, ...] = (),
+    rounded_cols: dict[str, int] | None = None,
     details: list[str] | None = None,
 ) -> tuple[int, int]:
     """
     Count true inserts and actual-change updates by comparing CSV rows against
     the DB in batches.  Fetches DB rows and compares in Python to avoid
     MySQL type-coercion surprises.  Columns in numeric_cols compare as numbers,
-    so 500 equals 500.00000.  Returns (inserts, updates).  If details is given,
-    a line for each changed row, with its old and new values, is added to it.
+    so 500 equals 500.00000.  Columns in rounded_cols (name -> decimal places)
+    compare as numbers rounded to that many places.  Returns (inserts,
+    updates).  If details is given, a line for each changed row, with its old
+    and new values, is added to it.
     """
     if not csv_rows:
         return 0, 0
@@ -606,6 +609,15 @@ def _preview_counts_via_db(
                         if Decimal(db_val) == Decimal(csv_val):
                             continue
                     except InvalidOperation:
+                        pass
+                if col in (rounded_cols or {}) and db_val and csv_val:
+                    places = (rounded_cols or {})[col]
+                    try:
+                        if round(float(db_val), places) == round(
+                            float(csv_val), places
+                        ):
+                            continue
+                    except ValueError:
                         pass
                 if db_val != csv_val:
                     changes.append(f"{col} {db_val[:60]!r} -> {csv_val[:60]!r}")
@@ -1167,7 +1179,9 @@ def _validate_locality_csv(csv_path: str) -> list[str]:
     return errors
 
 
-def _preview_locality_counts(csv_path: str) -> dict[str, int]:
+def _preview_locality_counts(
+    csv_path: str, details: list[str] | None = None
+) -> dict[str, int]:
     compare_cols = [
         "locality_name",
         "continent_id",
@@ -1190,55 +1204,15 @@ def _preview_locality_counts(csv_path: str) -> dict[str, int]:
             for r in csv_mod.DictReader(f)
             if not _is_empty_row(r) and r.get("id", "").strip()
         ]
-
-    if not csv_rows:
-        return {"localities_insert": 0, "localities_update": 0}
-
-    all_ids = [r["id"] for r in csv_rows]
-    csv_by_id = {r["id"]: r for r in csv_rows}
-
-    existing_ids: set[str] = set()
     with connection.cursor() as cursor:
-        batch = 500
-        for i in range(0, len(all_ids), batch):
-            chunk = all_ids[i : i + batch]
-            fmt = ",".join(["%s"] * len(chunk))
-            cursor.execute(f"SELECT id FROM locality WHERE id IN ({fmt})", chunk)
-            existing_ids.update(str(r[0]) for r in cursor.fetchall())
-
-        inserts = len(set(all_ids) - existing_ids)
-        updates = 0
-        col_sql = ", ".join(f"`{c}`" for c in ["id"] + compare_cols)
-        existing_list = list(existing_ids)
-        for i in range(0, len(existing_list), batch):
-            chunk = existing_list[i : i + batch]
-            fmt = ",".join(["%s"] * len(chunk))
-            cursor.execute(f"SELECT {col_sql} FROM locality WHERE id IN ({fmt})", chunk)
-            cols = [d[0] for d in cursor.description]
-            for db_row in cursor.fetchall():
-                db = dict(zip(cols, db_row))
-                csv = csv_by_id[str(db["id"])]
-                for col in compare_cols:
-                    db_raw = db[col]
-                    csv_raw = (csv.get(col) or "").strip()
-                    db_val: Any
-                    csv_val: Any
-                    if col in ("latitude", "longitude"):
-                        try:
-                            db_val = (
-                                round(float(db_raw), 4) if db_raw is not None else None
-                            )
-                            csv_val = round(float(csv_raw), 4) if csv_raw else None
-                        except (ValueError, TypeError):
-                            db_val = db_raw
-                            csv_val = csv_raw or None
-                    else:
-                        db_val = "" if db_raw is None else str(db_raw)
-                        csv_val = csv_raw
-                    if db_val != csv_val:
-                        updates += 1
-                        break
-
+        inserts, updates = _preview_counts_via_db(
+            cursor,
+            "locality",
+            compare_cols,
+            csv_rows,
+            rounded_cols={"latitude": 4, "longitude": 4},
+            details=details,
+        )
     return {"localities_insert": inserts, "localities_update": updates}
 
 
@@ -1345,7 +1319,8 @@ def upload_locality_csv(request: HttpRequest) -> HttpResponse:
                         },
                     )
                 else:
-                    preview = _preview_locality_counts(tmp_path)
+                    changed_rows: list[str] = []
+                    preview = _preview_locality_counts(tmp_path, changed_rows)
                     _write_job(
                         job_id,
                         {
@@ -1353,6 +1328,7 @@ def upload_locality_csv(request: HttpRequest) -> HttpResponse:
                             "success": True,
                             "errors": [],
                             "preview": preview,
+                            "changed_rows": changed_rows,
                             "locality_path": tmp_path,
                             "filename": filename,
                             "kind": "locality",
@@ -1399,8 +1375,9 @@ def _validate_country_csv(csv_path: str) -> list[str]:
     return errors
 
 
-def _preview_country_counts(csv_path: str) -> dict[str, int]:
-    compare_cols = ["country_name", "comments"]
+def _preview_country_counts(
+    csv_path: str, details: list[str] | None = None
+) -> dict[str, int]:
     with open_csv(csv_path) as f:
         csv_rows = [
             {
@@ -1411,41 +1388,14 @@ def _preview_country_counts(csv_path: str) -> dict[str, int]:
             for r in csv_mod.DictReader(f)
             if not _is_empty_row(r) and r.get("uniqueid", "").strip()
         ]
-
-    if not csv_rows:
-        return {"countries_insert": 0, "countries_update": 0}
-
-    all_ids = [r["id"] for r in csv_rows]
-    csv_by_id = {r["id"]: r for r in csv_rows}
-
-    existing_ids: set[str] = set()
     with connection.cursor() as cursor:
-        batch = 500
-        for i in range(0, len(all_ids), batch):
-            chunk = all_ids[i : i + batch]
-            fmt = ",".join(["%s"] * len(chunk))
-            cursor.execute(f"SELECT id FROM country WHERE id IN ({fmt})", chunk)
-            existing_ids.update(str(r[0]) for r in cursor.fetchall())
-
-        inserts = len(set(all_ids) - existing_ids)
-        updates = 0
-        col_sql = ", ".join(f"`{c}`" for c in ["id"] + compare_cols)
-        existing_list = list(existing_ids)
-        for i in range(0, len(existing_list), batch):
-            chunk = existing_list[i : i + batch]
-            fmt = ",".join(["%s"] * len(chunk))
-            cursor.execute(f"SELECT {col_sql} FROM country WHERE id IN ({fmt})", chunk)
-            cols = [d[0] for d in cursor.description]
-            for db_row in cursor.fetchall():
-                db = dict(zip(cols, db_row))
-                csv = csv_by_id[str(db["id"])]
-                for col in compare_cols:
-                    db_val = "" if db[col] is None else str(db[col])
-                    csv_val = (csv.get(col) or "").strip()
-                    if db_val != csv_val:
-                        updates += 1
-                        break
-
+        inserts, updates = _preview_counts_via_db(
+            cursor,
+            "country",
+            ["country_name", "comments"],
+            csv_rows,
+            details=details,
+        )
     return {"countries_insert": inserts, "countries_update": updates}
 
 
@@ -1543,7 +1493,8 @@ def upload_country_csv(request: HttpRequest) -> HttpResponse:
                         },
                     )
                 else:
-                    preview = _preview_country_counts(tmp_path)
+                    changed_rows: list[str] = []
+                    preview = _preview_country_counts(tmp_path, changed_rows)
                     _write_job(
                         job_id,
                         {
@@ -1551,6 +1502,7 @@ def upload_country_csv(request: HttpRequest) -> HttpResponse:
                             "success": True,
                             "errors": [],
                             "preview": preview,
+                            "changed_rows": changed_rows,
                             "country_path": tmp_path,
                             "filename": filename,
                             "kind": "country",
