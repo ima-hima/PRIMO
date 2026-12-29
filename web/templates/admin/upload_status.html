@@ -10,8 +10,8 @@
     {% elif job.confirmed %}
     <p class="success">Changes applied successfully.</p>
     {% if job.counts %}
-    <pre>{% if job.counts.sessions_inserted is not None %}Specimens' tooth data deleted: {{ job.counts.teeth_specimens_deleted }}
-Specimens' tooth data inserted: {{ job.counts.teeth_specimens_inserted }}
+    <pre>{% if job.counts.sessions_inserted is not None %}Specimens' {{ job.data_noun|default:"tooth" }} data deleted: {{ job.counts.reload_specimens_deleted }}
+Specimens' {{ job.data_noun|default:"tooth" }} data inserted: {{ job.counts.reload_specimens_inserted }}
 Measurements deleted: {{ job.counts.scalars_deleted }}
 Measurements inserted: {{ job.counts.scalars_inserted }}{% endif %}{% if job.counts.specimens_inserted is not None %}Specimens inserted: {{ job.counts.specimens_inserted }}
 Specimens updated: {{ job.counts.specimens_updated }}{% endif %}{% if job.counts.localities_inserted is not None %}Localities inserted: {{ job.counts.localities_inserted }}
@@ -35,6 +35,10 @@ Countries updated: {{ job.counts.countries_updated }}{% endif %}{% if job.label 
     <p class="errornote">Warning: {{ job.total_missing }} specimen ID(s) not found in the database — sessions referencing them will be skipped.</p>
     {% include "admin/_id_list.html" with ids=job.missing_specimens %}
     {% endif %}
+    {% if job.estimate_warnings %}
+    <p class="errornote">Warning: {{ job.estimate_warnings|length }} estimated value(s), ending in "e", are not noted in the comments. A comment should name the variable and the number, for example "BIPG est 75". The values will still be uploaded.</p>
+    {% include "admin/_id_list.html" with ids=job.estimate_warnings %}
+    {% endif %}
     {% if job.changed_rows %}
     <details>
         <summary>Show the {{ job.changed_rows|length }} changed row(s), with old and new values</summary>
@@ -42,9 +46,9 @@ Countries updated: {{ job.counts.countries_updated }}{% endif %}{% if job.label 
     </details>
     {% endif %}
     {% if p.sessions_delete is not None %}
-    <p class="errornote">This replaces ALL existing tooth data with the contents of this file. Skull data is not touched.</p>
+    <p class="errornote">This replaces ALL existing {{ job.data_noun|default:"tooth" }} data with the contents of this file. {% if job.kind == "skull" %}Tooth{% else %}Skull{% endif %} data is not touched.</p>
     {% if job.dropped_specimens %}
-    <p class="errornote">{{ job.total_dropped }} specimen(s) with tooth data in the database are not in this file, so their tooth data will be deleted:</p>
+    <p class="errornote">{{ job.total_dropped }} specimen(s) with {{ job.data_noun|default:"tooth" }} data in the database are not in this file, so their {{ job.data_noun|default:"tooth" }} data will be deleted:</p>
     {% include "admin/_id_list.html" with ids=job.dropped_specimens %}
     {% endif %}
     {% endif %}
@@ -99,8 +103,8 @@ Sessions with a different protocol: {{ c.sessions.protocol_changed }}
 Sessions with different comments: {{ c.sessions.comments_changed }}</pre>
     {% endwith %}
     {% endif %}
-    <pre>{% if p.sessions_insert is not None %}Specimens' tooth data to delete: {{ p.teeth_specimens_delete }}
-Specimens' tooth data to insert: {{ p.teeth_specimens_insert }}
+    <pre>{% if p.sessions_insert is not None %}Specimens' {{ job.data_noun|default:"tooth" }} data to delete: {{ p.reload_specimens_delete }}
+Specimens' {{ job.data_noun|default:"tooth" }} data to insert: {{ p.reload_specimens_insert }}
 Measurements to delete: {{ p.scalars_delete }}
 Measurements to insert: {{ p.scalars_insert }}{% endif %}{% if p.specimens_insert is not None %}Specimens to insert: {{ p.specimens_insert }}
 Specimens to update: {{ p.specimens_update }}{% endif %}{% if p.localities_insert is not None %}Localities to insert: {{ p.localities_insert }}

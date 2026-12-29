@@ -15,6 +15,7 @@ urlpatterns = [
     path("", views.IndexView.as_view(), name="index"),
     path("admin/backup/", views.backup_table, name="backup_table"),
     path("admin/upload/", views.upload_csv, name="upload_csv"),
+    path("admin/upload/skull/", views.upload_skull_csv, name="upload_skull_csv"),
     path(
         "admin/upload/specimen/", views.upload_specimen_csv, name="upload_specimen_csv"
     ),

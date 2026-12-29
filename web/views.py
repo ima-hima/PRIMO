@@ -39,7 +39,7 @@ from django.views.generic import TemplateView
 
 from .forms import EmailForm, LoginForm
 from .models import QueryWizardQuery
-from .teeth_compare import compare_teeth
+from .scalar_compare import compare_scalar_data
 
 _SCRIPTS_PATH = path.join(path.dirname(path.dirname(path.abspath(__file__))), "scripts")
 if _SCRIPTS_PATH not in sys.path:
@@ -552,6 +552,61 @@ def _find_missing_specimens(
     return missing, skipped
 
 
+@dataclass(frozen=True)
+class _ScalarData:
+    """
+    A kind of measurement data that is replaced as a whole by each upload.
+    Both kinds share the session and data_scalar tables.
+    """
+
+    kind: str  # Job kind.
+    noun: str  # "tooth data"
+    file_noun: str  # "teeth file"
+    url: str
+    title: str
+    script: str
+    script_flag: str
+    sessions: str  # SQL picking out this kind's sessions.
+    # SQL for measurements whose session is gone but that would attach to one of
+    # this kind's new sessions.
+    orphans: str
+    error_file: str = ""  # Where the script writes errors, if not to stdout.
+
+    @property
+    def scalars(self) -> str:
+        return (
+            f"session_id IS NOT NULL AND (({self.orphans}) OR "
+            f"session_id IN (SELECT id FROM session WHERE {self.sessions}))"
+        )
+
+
+_TOOTH = _ScalarData(
+    kind="teeth",
+    noun="tooth",
+    file_noun="teeth",
+    url="/admin/upload/",
+    title="Upload Teeth CSV",
+    script="create_teeth_scalar.py",
+    script_flag="--teeth",
+    sessions="(filename IS NULL OR filename <> 'skull')",
+    orphans="session_id NOT IN (SELECT id FROM session)",
+    error_file="teeth_scalar_errors.txt",
+)
+_SKULL = _ScalarData(
+    kind="skull",
+    noun="skull",
+    file_noun="skull",
+    url="/admin/upload/skull/",
+    title="Upload Skull CSV",
+    script="create_skull_scalar.py",
+    script_flag="--skull",
+    sessions="filename = 'skull'",
+    # 10324 is where skull session numbers start.
+    orphans="session_id >= 10324 AND session_id NOT IN (SELECT id FROM session)",
+)
+_SCALAR_DATA = {data.kind: data for data in (_TOOTH, _SKULL)}
+
+
 def _preview_counts_via_db(
     cursor: Any,
     table: str,
@@ -643,13 +698,14 @@ def _preview_counts_via_db(
     return inserts, updates
 
 
-def _preview_teeth_counts(
-    sess_path: str, scalar_path: str
+def _preview_reload_counts(
+    sess_path: str, scalar_path: str, data: _ScalarData = _TOOTH
 ) -> tuple[dict[str, int], list[str], list[str], list[str]]:
     """
-    Count what the tooth upload _would_ delete and insert, without touching the DB.
+    Count what an upload of this kind of data _would_ delete and insert, without
+    touching the DB.
     Returns (preview_counts, missing_specimen_ids, skipped_session_ids,
-    dropped_specimen_ids). Dropped specimens have tooth sessions in the database
+    dropped_specimen_ids). Dropped specimens have such sessions in the database
     but none in the file.
     """
     with connection.cursor() as cursor:
@@ -660,17 +716,17 @@ def _preview_teeth_counts(
             scalar_count = sum(
                 1 for r in csv_mod.DictReader(f) if r["session_id"] not in skipped_set
             )
-        cursor.execute(f"SELECT COUNT(*) FROM session WHERE {_TEETH_SESSIONS}")
+        cursor.execute(f"SELECT COUNT(*) FROM session WHERE {data.sessions}")
         sessions_delete = cursor.fetchone()[0]
         cursor.execute(
-            f"SELECT COUNT(DISTINCT specimen_id) FROM session WHERE {_TEETH_SESSIONS}"
+            f"SELECT COUNT(DISTINCT specimen_id) FROM session WHERE {data.sessions}"
         )
         specimens_delete = cursor.fetchone()[0]
-        cursor.execute(f"SELECT COUNT(*) FROM data_scalar WHERE {_TEETH_SCALARS}")
+        cursor.execute(f"SELECT COUNT(*) FROM data_scalar WHERE {data.scalars}")
         scalars_delete = cursor.fetchone()[0]
         cursor.execute(
             "SELECT DISTINCT specimen_id FROM session "
-            f"WHERE {_TEETH_SESSIONS} AND specimen_id IS NOT NULL"
+            f"WHERE {data.sessions} AND specimen_id IS NOT NULL"
         )
         in_file = {r["specimen_id"] for r in all_sess_rows}
         dropped = sorted(
@@ -694,8 +750,8 @@ def _preview_teeth_counts(
     return (
         {
             "sessions_delete": sessions_delete,
-            "teeth_specimens_delete": specimens_delete,
-            "teeth_specimens_insert": len(
+            "reload_specimens_delete": specimens_delete,
+            "reload_specimens_insert": len(
                 {r["specimen_id"] for r in all_sess_rows if r["id"] not in skipped_set}
             ),
             "scalars_delete": scalars_delete,
@@ -778,14 +834,6 @@ def _format_db_error(
     return msg
 
 
-# Tooth sessions are everything but skull sessions, which share the table.
-_TEETH_SESSIONS = "(filename IS NULL OR filename <> 'skull')"
-# Tooth measurements, plus any left pointing at sessions that no longer exist
-# (they would attach to the new sessions of the same number).
-_TEETH_SCALARS = (
-    "session_id IS NOT NULL AND (session_id NOT IN (SELECT id FROM session) "
-    f"OR session_id IN (SELECT id FROM session WHERE {_TEETH_SESSIONS}))"
-)
 _INSERT_CHUNK = 2000
 
 
@@ -793,7 +841,7 @@ def _blank_to_none(value: str) -> str | None:
     return value if value != "" else None
 
 
-def _teeth_reference_errors(sess_path: str, scalar_path: str) -> list[str]:
+def _reference_errors(sess_path: str, scalar_path: str) -> list[str]:
     """Report observers, protocols, originals or variables the database lacks."""
     with open(sess_path, newline="") as f:
         sess_rows = list(csv_mod.DictReader(f))
@@ -826,26 +874,60 @@ def _teeth_reference_errors(sess_path: str, scalar_path: str) -> list[str]:
     return errors
 
 
+def _unexplained_estimates(sess_path: str, scalar_path: str) -> list[str]:
+    """
+    A value ending in "e" is an estimate, and the session's comment should say
+    so, as in "BIPG est 75". Return a warning for each one it doesn't.
+    """
+    with open(sess_path, newline="") as f:
+        sessions = {r["id"]: r for r in csv_mod.DictReader(f)}
+    with open(scalar_path, newline="") as f:
+        estimates = [r for r in csv_mod.DictReader(f) if r["value"].endswith("e")]
+    if not estimates:
+        return []
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT id, label FROM variable")
+        labels = {str(i): label for i, label in cursor.fetchall()}
+    warnings: list[str] = []
+    for r in estimates:
+        session = sessions[r["session_id"]]
+        label = labels.get(r["variable_id"]) or f"variable {r['variable_id']}"
+        number = r["value"][:-1].strip()
+        said = (
+            rf"(?<![A-Za-z0-9]){re.escape(label)}\s*est\.?\s*"
+            rf"{re.escape(number)}(?!\.?\d)"
+        )
+        if not re.search(said, session["comments"], re.IGNORECASE):
+            warnings.append(
+                f"Specimen {session['specimen_id']}: {label} is '{r['value']}'; "
+                f"the comment doesn't say '{label} est {number}'."
+            )
+    return warnings
+
+
 def _insert_in_chunks(cursor: Any, sql: str, params: list[tuple]) -> None:
     for i in range(0, len(params), _INSERT_CHUNK):
         cursor.executemany(sql, params[i : i + _INSERT_CHUNK])
 
 
-def _replace_teeth_data(
-    sess_path: str, scalar_path: str, skipped_session_ids: set[str]
+def _replace_scalar_data(
+    sess_path: str,
+    scalar_path: str,
+    skipped_session_ids: set[str],
+    data: _ScalarData = _TOOTH,
 ) -> tuple[list[str], dict[str, int]]:
     """
-    Replace all tooth sessions and measurements with the CSVs' contents.
+    Replace all sessions and measurements of one kind with the CSVs' contents.
 
-    Skull sessions and their measurements are left alone. Everything happens in
+    The other kind of data is left alone. Everything happens in
     one transaction, so any error leaves the database exactly as it was.
     skipped_session_ids: sessions to leave out (their specimen is missing).
     Returns (errors, counts).
     """
     counts = {
         "sessions_deleted": 0,
-        "teeth_specimens_deleted": 0,
-        "teeth_specimens_inserted": 0,
+        "reload_specimens_deleted": 0,
+        "reload_specimens_inserted": 0,
         "scalars_deleted": 0,
         "sessions_inserted": 0,
         "scalars_inserted": 0,
@@ -881,26 +963,30 @@ def _replace_teeth_data(
         with transaction.atomic(), connection.cursor() as cursor:
             cursor.execute(
                 "SELECT COUNT(DISTINCT specimen_id) FROM session "
-                f"WHERE {_TEETH_SESSIONS}"
+                f"WHERE {data.sessions}"
             )
-            counts["teeth_specimens_deleted"] = cursor.fetchone()[0]
-            cursor.execute(f"DELETE FROM data_scalar WHERE {_TEETH_SCALARS}")
+            counts["reload_specimens_deleted"] = cursor.fetchone()[0]
+            cursor.execute(f"DELETE FROM data_scalar WHERE {data.scalars}")
             counts["scalars_deleted"] = cursor.rowcount
-            cursor.execute(f"DELETE FROM session WHERE {_TEETH_SESSIONS}")
+            cursor.execute(f"DELETE FROM session WHERE {data.sessions}")
             counts["sessions_deleted"] = cursor.rowcount
             for table, params, what in (
                 ("session", sess_params, "sessions"),
                 ("data_scalar", scalar_params, "measurements"),
             ):
-                cursor.execute(f"SELECT MIN(id) FROM {table}")
-                lowest_kept = cursor.fetchone()[0]
-                if params and lowest_kept is not None:
-                    highest_new = max(p[0] for p in params)
-                    if highest_new >= lowest_kept:
-                        raise ValueError(
-                            f"There are too many tooth {what}: their numbers would "
-                            f"reach {lowest_kept}, which the skull data already uses."
-                        )
+                if not params:
+                    continue
+                new_ids = [p[0] for p in params]
+                cursor.execute(
+                    f"SELECT MIN(id) FROM {table} WHERE id BETWEEN %s AND %s",
+                    [min(new_ids), max(new_ids)],
+                )
+                taken = cursor.fetchone()[0]
+                if taken is not None:
+                    raise ValueError(
+                        f"There are too many {data.noun} {what}: their numbers would "
+                        f"reach {taken}, which other data already uses."
+                    )
             _insert_in_chunks(
                 cursor,
                 "INSERT INTO session (id, observer_id, specimen_id, protocol_id,"
@@ -909,7 +995,7 @@ def _replace_teeth_data(
                 sess_params,
             )
             counts["sessions_inserted"] = len(sess_params)
-            counts["teeth_specimens_inserted"] = len({p[2] for p in sess_params})
+            counts["reload_specimens_inserted"] = len({p[2] for p in sess_params})
             _insert_in_chunks(
                 cursor,
                 "INSERT INTO data_scalar (id, session_id, variable_id, value,"
@@ -1105,17 +1191,31 @@ def _run_specimen_script(job_id: str, csv_path: str, filename: str) -> None:
                 pass
 
 
-def _run_script(job_id: str, table: str, csv_path: str, filename: str) -> None:
-    script = path.join(_SCRIPTS_DIR, "create_teeth_scalar.py")
+def _run_script(
+    job_id: str,
+    table: str,
+    csv_path: str,
+    filename: str,
+    data: _ScalarData = _TOOTH,
+) -> None:
+    script = path.join(_SCRIPTS_DIR, data.script)
+    about = {
+        "kind": data.kind,
+        "data_noun": data.noun,
+        "noun": data.file_noun,
+        "upload_url": data.url,
+    }
     sess_path = csv_path + ".sess.csv"
     scalar_path = csv_path + ".scalar.csv"
-    error_file = path.join(_SCRIPTS_DIR, "csvs", "teeth_scalar_errors.txt")
+    error_file = (
+        path.join(_SCRIPTS_DIR, "csvs", data.error_file) if data.error_file else ""
+    )
     try:
         result = subprocess.run(
             [
                 "python",
                 script,
-                "--teeth",
+                data.script_flag,
                 csv_path,
                 "--sess",
                 sess_path,
@@ -1141,7 +1241,7 @@ def _run_script(job_id: str, table: str, csv_path: str, filename: str) -> None:
                     "success": False,
                     "errors": error_lines,
                     "filename": filename,
-                    "kind": "teeth",
+                    **about,
                 },
             )
             for p in (csv_path, sess_path, scalar_path):
@@ -1150,7 +1250,7 @@ def _run_script(job_id: str, table: str, csv_path: str, filename: str) -> None:
                 except OSError:
                     pass
             return
-        reference_errors = _teeth_reference_errors(sess_path, scalar_path)
+        reference_errors = _reference_errors(sess_path, scalar_path)
         if reference_errors:
             _write_job(
                 job_id,
@@ -1159,7 +1259,7 @@ def _run_script(job_id: str, table: str, csv_path: str, filename: str) -> None:
                     "success": False,
                     "errors": reference_errors,
                     "filename": filename,
-                    "kind": "teeth",
+                    **about,
                 },
             )
             for p in (csv_path, sess_path, scalar_path):
@@ -1168,11 +1268,13 @@ def _run_script(job_id: str, table: str, csv_path: str, filename: str) -> None:
                 except OSError:
                     pass
             return
-        preview, missing, skipped, dropped = _preview_teeth_counts(
-            sess_path, scalar_path
+        preview, missing, skipped, dropped = _preview_reload_counts(
+            sess_path, scalar_path, data
         )
         with connection.cursor() as cursor:
-            comparison = compare_teeth(cursor, sess_path, scalar_path, set(skipped))
+            comparison = compare_scalar_data(
+                cursor, sess_path, scalar_path, set(skipped), data.sessions
+            )
         _write_job(
             job_id,
             {
@@ -1186,17 +1288,18 @@ def _run_script(job_id: str, table: str, csv_path: str, filename: str) -> None:
                 "dropped_specimens": dropped,
                 "total_dropped": len(dropped),
                 "comparison": comparison,
+                "estimate_warnings": _unexplained_estimates(sess_path, scalar_path),
                 "sess_path": sess_path,
                 "scalar_path": scalar_path,
                 "filename": filename,
-                "kind": "teeth",
+                **about,
             },
         )
-        try:
-            remove(csv_path)
-            remove(error_file)
-        except OSError:
-            pass
+        for p in (csv_path, error_file):
+            try:
+                remove(p)
+            except OSError:
+                pass
     except Exception as e:
         _write_job(
             job_id,
@@ -1205,7 +1308,7 @@ def _run_script(job_id: str, table: str, csv_path: str, filename: str) -> None:
                 "success": False,
                 "errors": [str(e)],
                 "filename": filename,
-                "kind": "teeth",
+                **about,
             },
         )
         for p in (csv_path, sess_path, scalar_path):
@@ -2022,8 +2125,7 @@ def upload_variable_csv(request: HttpRequest) -> HttpResponse:
     return _upload_simple_csv(request, _VARIABLE_UPLOAD)
 
 
-@staff_member_required
-def upload_csv(request: HttpRequest) -> HttpResponse:
+def _scalar_upload(request: HttpRequest, data: _ScalarData) -> HttpResponse:
     message = None
     message_class = "success"
     if request.method == "POST":
@@ -2049,7 +2151,7 @@ def upload_csv(request: HttpRequest) -> HttpResponse:
                 _write_job(job_id, {"done": False, "filename": filename})
                 threading.Thread(
                     target=_run_script,
-                    args=(job_id, table, tmp_path, filename),
+                    args=(job_id, table, tmp_path, filename, data),
                     daemon=True,
                 ).start()
                 from django.shortcuts import redirect as _redirect
@@ -2064,9 +2166,21 @@ def upload_csv(request: HttpRequest) -> HttpResponse:
         {
             "message": message,
             "message_class": message_class,
-            "title": "Upload Teeth CSV",
+            "title": data.title,
+            "data_noun": data.noun,
+            "other_noun": "tooth" if data is _SKULL else "skull",
         },
     )
+
+
+@staff_member_required
+def upload_csv(request: HttpRequest) -> HttpResponse:
+    return _scalar_upload(request, _TOOTH)
+
+
+@staff_member_required
+def upload_skull_csv(request: HttpRequest) -> HttpResponse:
+    return _scalar_upload(request, _SKULL)
 
 
 @staff_member_required
@@ -2117,6 +2231,8 @@ def upload_status(request: HttpRequest, job_id: str) -> HttpResponse:
                     url = "/admin/upload/locality/"
                 elif kind == "country":
                     url = "/admin/upload/country/"
+                elif kind in _SCALAR_DATA:
+                    url = _SCALAR_DATA[kind].url
                 elif kind in _SIMPLE_UPLOADS:
                     url = _SIMPLE_UPLOADS[kind].url
                 else:
@@ -2160,8 +2276,11 @@ def upload_status(request: HttpRequest, job_id: str) -> HttpResponse:
                 sess_path = job.get("sess_path", "")
                 scalar_path = job.get("scalar_path", "")
                 skipped = set(job.get("skipped_session_ids", []))
-                upsert_errors, counts = _replace_teeth_data(
-                    sess_path, scalar_path, skipped
+                upsert_errors, counts = _replace_scalar_data(
+                    sess_path,
+                    scalar_path,
+                    skipped,
+                    _SCALAR_DATA.get(kind, _TOOTH),
                 )
                 for p in (sess_path, scalar_path):
                     try:
@@ -2177,6 +2296,7 @@ def upload_status(request: HttpRequest, job_id: str) -> HttpResponse:
                 "kind": kind,
                 "label": job.get("label", ""),
                 "noun": job.get("noun", ""),
+                "data_noun": job.get("data_noun", ""),
                 "upload_url": job.get("upload_url", ""),
                 "changed_rows": job.get("changed_rows", []),
                 "confirmed": True,

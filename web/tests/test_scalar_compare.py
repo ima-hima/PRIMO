@@ -2,7 +2,7 @@ import tempfile
 
 from django.db import connection
 
-from web.teeth_compare import compare_teeth, normalise_value
+from web.scalar_compare import compare_scalar_data, normalise_value
 from web.tests.test_teeth_replace import TeethDatabaseTestCase
 
 SESSION_HEADER = (
@@ -65,7 +65,13 @@ class CompareTeethTest(TeethDatabaseTestCase):
         sess = _write(SESSION_HEADER + "".join(r + "\n" for r in sessions))
         scalar = _write(SCALAR_HEADER + "".join(r + "\n" for r in scalars))
         with connection.cursor() as cursor:
-            return compare_teeth(cursor, sess, scalar, skipped or set())
+            return compare_scalar_data(
+                cursor,
+                sess,
+                scalar,
+                skipped or set(),
+                "(filename IS NULL OR filename <> 'skull')",
+            )
 
     def test_measurements_are_unchanged_updated_inserted_or_deleted(self) -> None:
         self.db_session(1, 100, {225: "1.1", 226: "2.2", 227: "3.3", 229: "X"})

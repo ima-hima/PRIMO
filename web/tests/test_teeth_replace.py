@@ -5,9 +5,9 @@ from django.db import connection
 from django.test import TestCase
 
 from web.views import (  # type: ignore[attr-defined]
-    _preview_teeth_counts,
-    _replace_teeth_data,
-    _teeth_reference_errors,
+    _preview_reload_counts,
+    _reference_errors,
+    _replace_scalar_data,
 )
 
 SESSION_HEADER = (
@@ -82,14 +82,14 @@ class ReplaceTeethDataTest(TeethDatabaseTestCase):
             ['1,7,3,101,2,5,"worn, broken",teeth', "2,7,3,102,1,5,,teeth"],
             ["1,1,225,1.1", "2,1,226,2.2", "3,2,225,3.3"],
         )
-        errors, counts = _replace_teeth_data(sess, scalar, set())
+        errors, counts = _replace_scalar_data(sess, scalar, set())
         self.assertEqual(errors, [])
         self.assertEqual(
             counts,
             {
                 "sessions_deleted": 1,
-                "teeth_specimens_deleted": 1,
-                "teeth_specimens_inserted": 2,
+                "reload_specimens_deleted": 1,
+                "reload_specimens_inserted": 2,
                 "scalars_deleted": 1,
                 "sessions_inserted": 2,
                 "scalars_inserted": 3,
@@ -117,7 +117,7 @@ class ReplaceTeethDataTest(TeethDatabaseTestCase):
             ["1,3,2,100,1,5,,teeth", "2,7,2,100,1,5,,teeth"],
             ["1,1,225,1.1", "2,2,225,2.2"],
         )
-        errors, _ = _replace_teeth_data(sess, scalar, set())
+        errors, _ = _replace_scalar_data(sess, scalar, set())
         self.assertEqual(errors, [])
         self.assertEqual(self.ids("session"), [1, 2])
 
@@ -127,7 +127,7 @@ class ReplaceTeethDataTest(TeethDatabaseTestCase):
         self.add_session(10324, 101, "skull")
         self.add_scalar(200000, 10324)
         sess, scalar = _files(["1,9,2,102,1,5,,teeth"], ["1,1,225,1.1"])
-        errors, counts = _replace_teeth_data(sess, scalar, set())
+        errors, counts = _replace_scalar_data(sess, scalar, set())
         self.assertEqual(errors, [])
         self.assertEqual(self.ids("session"), [1, 10324])
         self.assertEqual(self.ids("data_scalar"), [1, 200000])
@@ -139,7 +139,7 @@ class ReplaceTeethDataTest(TeethDatabaseTestCase):
     def test_sessions_without_a_filename_count_as_teeth(self) -> None:
         self.add_session(1, 100, None)
         sess, scalar = _files([], [])
-        _, counts = _replace_teeth_data(sess, scalar, set())
+        _, counts = _replace_scalar_data(sess, scalar, set())
         self.assertEqual(counts["sessions_deleted"], 1)
         self.assertEqual(self.ids("session"), [])
 
@@ -147,7 +147,7 @@ class ReplaceTeethDataTest(TeethDatabaseTestCase):
         # Left behind by an old load; session 5 doesn't exist.
         self.add_scalar(50, 5)
         sess, scalar = _files(["5,9,2,100,1,5,,teeth"], ["1,5,225,1.1"])
-        errors, counts = _replace_teeth_data(sess, scalar, set())
+        errors, counts = _replace_scalar_data(sess, scalar, set())
         self.assertEqual(errors, [])
         self.assertEqual(counts["scalars_deleted"], 1)
         self.assertEqual(self.ids("data_scalar"), [1])
@@ -157,7 +157,7 @@ class ReplaceTeethDataTest(TeethDatabaseTestCase):
             ["1,9,2,100,1,5,,teeth", "2,9,2,101,1,5,,teeth"],
             ["1,1,225,1.1", "2,2,225,2.2"],
         )
-        errors, counts = _replace_teeth_data(sess, scalar, {"2"})
+        errors, counts = _replace_scalar_data(sess, scalar, {"2"})
         self.assertEqual(errors, [])
         self.assertEqual(self.ids("session"), [1])
         self.assertEqual(self.ids("data_scalar"), [1])
@@ -170,7 +170,7 @@ class ReplaceTeethDataTest(TeethDatabaseTestCase):
             ["1,9,2,101,1,5,new,teeth", "BADID,9,2,102,1,5,bad,teeth"],
             ["1,1,225,1.1"],
         )
-        errors, counts = _replace_teeth_data(sess, scalar, set())
+        errors, counts = _replace_scalar_data(sess, scalar, set())
         self.assertEqual(len(errors), 1)
         self.assertIn("Nothing was changed", errors[0])
         self.assertEqual(counts["sessions_inserted"], 0)
@@ -184,7 +184,7 @@ class ReplaceTeethDataTest(TeethDatabaseTestCase):
         self.add_session(10324, 101, "skull")
         self.add_scalar(200000, 10324)
         sess, scalar = _files(["1,9,2,100,1,5,,teeth"], ["200000,1,225,1.1"])
-        errors, _ = _replace_teeth_data(sess, scalar, set())
+        errors, _ = _replace_scalar_data(sess, scalar, set())
         self.assertEqual(len(errors), 1)
         self.assertIn("too many tooth measurements", errors[0])
         self.assertEqual(self.ids("data_scalar"), [200000])
@@ -193,7 +193,7 @@ class ReplaceTeethDataTest(TeethDatabaseTestCase):
     def test_empty_files_just_clear_the_teeth_data(self) -> None:
         self.add_session(1, 100)
         sess, scalar = _files([], [])
-        errors, counts = _replace_teeth_data(sess, scalar, set())
+        errors, counts = _replace_scalar_data(sess, scalar, set())
         self.assertEqual(errors, [])
         self.assertEqual(counts["sessions_deleted"], 1)
         self.assertEqual(self.ids("session"), [])
@@ -212,7 +212,7 @@ class PreviewTeethCountsTest(TeethDatabaseTestCase):
             ["1,9,2,100,1,5,,teeth", "2,9,2,999,1,5,,teeth"],
             ["1,1,225,1.1", "2,1,226,2.2", "3,2,225,3.3"],
         )
-        counts, missing, skipped, dropped = _preview_teeth_counts(sess, scalar)
+        counts, missing, skipped, dropped = _preview_reload_counts(sess, scalar)
         self.assertEqual(
             counts,
             {
@@ -220,8 +220,8 @@ class PreviewTeethCountsTest(TeethDatabaseTestCase):
                 "scalars_delete": 3,
                 "sessions_insert": 1,
                 "scalars_insert": 2,
-                "teeth_specimens_delete": 2,
-                "teeth_specimens_insert": 1,
+                "reload_specimens_delete": 2,
+                "reload_specimens_insert": 1,
             },
         )
         self.assertEqual(missing, ["999"])
@@ -241,13 +241,13 @@ class PreviewTeethCountsTest(TeethDatabaseTestCase):
             "2,9,2,999,1,5,,teeth,NEW 999\n"
         )
         scalar = _write(SCALAR_HEADER)
-        _, missing, _, dropped = _preview_teeth_counts(sess, scalar)
+        _, missing, _, dropped = _preview_reload_counts(sess, scalar)
         self.assertEqual(missing, ["999 (NEW 999)"])
         self.assertEqual(dropped, ["101 (CGU 101)", "555 (no specimen record)"])
 
     def test_empty_database_and_files(self) -> None:
         sess, scalar = _files([], [])
-        counts, missing, skipped, dropped = _preview_teeth_counts(sess, scalar)
+        counts, missing, skipped, dropped = _preview_reload_counts(sess, scalar)
         self.assertEqual(sum(counts.values()), 0)
         self.assertEqual((missing, skipped, dropped), ([], [], []))
 
@@ -259,31 +259,31 @@ class PreviewTeethCountsTest(TeethDatabaseTestCase):
             ["1,9,2,100,1,5,,teeth", "2,9,2,101,1,5,,teeth"],
             ["1,1,225,1.1", "2,2,225,2.2"],
         )
-        counts, _, skipped, _ = _preview_teeth_counts(sess, scalar)
-        _, done = _replace_teeth_data(sess, scalar, set(skipped))
+        counts, _, skipped, _ = _preview_reload_counts(sess, scalar)
+        _, done = _replace_scalar_data(sess, scalar, set(skipped))
         self.assertEqual(counts["sessions_delete"], done["sessions_deleted"])
         self.assertEqual(counts["scalars_delete"], done["scalars_deleted"])
         self.assertEqual(counts["sessions_insert"], done["sessions_inserted"])
         self.assertEqual(counts["scalars_insert"], done["scalars_inserted"])
         self.assertEqual(
-            counts["teeth_specimens_delete"], done["teeth_specimens_deleted"]
+            counts["reload_specimens_delete"], done["reload_specimens_deleted"]
         )
         self.assertEqual(
-            counts["teeth_specimens_insert"], done["teeth_specimens_inserted"]
+            counts["reload_specimens_insert"], done["reload_specimens_inserted"]
         )
-        self.assertEqual(done["teeth_specimens_inserted"], 2)
+        self.assertEqual(done["reload_specimens_inserted"], 2)
 
 
 class TeethReferenceErrorsTest(TeethDatabaseTestCase):
     def test_unknown_observer_variable_and_protocol_are_reported(self) -> None:
         sess, scalar = _files(["1,987654,2,100,1,5,,teeth"], ["1,1,987655,1.1"])
-        errors = _teeth_reference_errors(sess, scalar)
+        errors = _reference_errors(sess, scalar)
         self.assertIn("No observer with id 987654 exists (specimen 100).", errors)
         self.assertIn("No variable with id 987655 exists.", errors)
 
     def test_blank_observer_is_not_an_error(self) -> None:
         sess, scalar = _files(["1,,2,100,,,,teeth"], [])
-        self.assertEqual(_teeth_reference_errors(sess, scalar), [])
+        self.assertEqual(_reference_errors(sess, scalar), [])
 
 
 class UploadStatusIdListTest(TestCase):

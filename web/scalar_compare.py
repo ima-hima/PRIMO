@@ -1,7 +1,7 @@
 """
-Compare the tooth data in the database with a tooth upload, specimen by specimen.
+Compare tooth or skull data in the database with an upload of it, specimen by specimen.
 
-The upload replaces all tooth data, and session and measurement ids are
+The upload replaces all the data of its kind, and session and measurement ids are
 renumbered every time, so ids can't say what changed. Instead each measurement
 is identified by what it measures:
 
@@ -16,7 +16,6 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 # Tooth sessions are everything but skull sessions (alias s on the session table).
-_TEETH = "(s.filename IS NULL OR s.filename <> 'skull')"
 
 # The first this many differences are listed for each changed specimen.
 _DIFFS_PER_SPECIMEN = 3
@@ -56,10 +55,17 @@ def _without(items: list[tuple[str, str]], remove: Counter) -> list[tuple[str, s
     return kept
 
 
-def compare_teeth(
-    cursor: Any, sess_path: str, scalar_path: str, skipped_session_ids: set[str]
+def compare_scalar_data(
+    cursor: Any,
+    sess_path: str,
+    scalar_path: str,
+    skipped_session_ids: set[str],
+    sessions_condition: str,
 ) -> dict[str, Any]:
-    """Describe how the upload's tooth data differs from the database's."""
+    """
+    Describe how the upload differs from the database's data of the same kind.
+    sessions_condition is the SQL that picks those sessions out.
+    """
     with open(sess_path, newline="") as f:
         all_sess = list(csv.DictReader(f))
     with open(scalar_path, newline="") as f:
@@ -86,7 +92,7 @@ def compare_teeth(
     cursor.execute(
         "SELECT s.specimen_id, s.observer_id, s.group_id, s.original_id,"
         " d.variable_id, d.value FROM session s"
-        f" JOIN data_scalar d ON d.session_id = s.id WHERE {_TEETH}"
+        f" JOIN data_scalar d ON d.session_id = s.id WHERE {sessions_condition}"
     )
     for spec, obs, grp, orig, var, value in cursor.fetchall():
         key = (_text(spec), _text(obs), _text(grp), _text(orig), _text(var))
@@ -97,7 +103,7 @@ def compare_teeth(
     db_specimens: set[str] = set()
     cursor.execute(
         "SELECT s.specimen_id, s.observer_id, s.group_id, s.original_id,"
-        f" s.protocol_id, s.comments FROM session s WHERE {_TEETH}"
+        f" s.protocol_id, s.comments FROM session s WHERE {sessions_condition}"
     )
     for spec, obs, grp, orig, proto, comments in cursor.fetchall():
         db_specimens.add(_text(spec))
