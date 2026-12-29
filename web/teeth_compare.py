@@ -66,6 +66,21 @@ def compare_teeth(
         scalars = list(csv.DictReader(f))
     sess = [r for r in all_sess if r["id"] not in skipped_session_ids]
 
+    # --- names, so that lists can say more than an id ---
+    file_hypo = {r["specimen_id"]: r.get("hypocode", "").strip() for r in all_sess}
+    cursor.execute("SELECT id, hypocode FROM specimen")
+    db_hypo = {str(i): _text(h).strip() for i, h in cursor.fetchall()}
+    cursor.execute("SELECT id, label FROM variable")
+    variable_label = {str(i): _text(label) for i, label in cursor.fetchall()}
+
+    def specimen_name(spec: str) -> str:
+        hypo = file_hypo.get(spec) or db_hypo.get(spec, "")
+        return f"{spec} ({hypo})" if hypo else spec
+
+    def variable_name(var: str) -> str:
+        label = variable_label.get(var, "")
+        return f"variable {var} ({label})" if label else f"variable {var}"
+
     # --- the database's measurements and sessions ---
     db_values: dict[Key, list[str]] = defaultdict(list)
     cursor.execute(
@@ -143,15 +158,16 @@ def compare_teeth(
             reassigned_by_specimen[spec] += sum(common.values())
             for (old_value, _), (new_value, obs) in pairs:
                 changed_specimens[spec].append(
-                    f"variable {var} (observer {obs}): {old_value} -> {new_value}"
+                    f"{variable_name(var)} (observer {obs}): "
+                    f"{old_value} -> {new_value}"
                 )
             if len(news) > len(pairs):
                 changed_specimens[spec].append(
-                    f"variable {var}: {len(news) - len(pairs)} added"
+                    f"{variable_name(var)}: {len(news) - len(pairs)} added"
                 )
             if len(olds) > len(pairs):
                 changed_specimens[spec].append(
-                    f"variable {var}: {len(olds) - len(pairs)} removed"
+                    f"{variable_name(var)}: {len(olds) - len(pairs)} removed"
                 )
     both = db_specimens & file_specimens
     updated_lines = []
@@ -160,10 +176,11 @@ def compare_teeth(
         more = len(diffs) - _DIFFS_PER_SPECIMEN
         shown = "; ".join(diffs[:_DIFFS_PER_SPECIMEN])
         updated_lines.append(
-            f"{spec}: {shown}" + (f"; and {more} more" if more > 0 else "")
+            f"{specimen_name(spec)}: {shown}"
+            + (f"; and {more} more" if more > 0 else "")
         )
     reassigned_lines = [
-        f"{spec}: {reassigned_by_specimen[spec]} measurement(s)"
+        f"{specimen_name(spec)}: {reassigned_by_specimen[spec]} measurement(s)"
         for spec in _by_number(reassigned_by_specimen)
         if reassigned_by_specimen[spec]
     ]
@@ -177,9 +194,6 @@ def compare_teeth(
             comments_changed += old_group[0][1] != new_group[0][1]
 
     # --- hypocodes: swapped, mismatched and renumbered specimens ---
-    file_hypo = {r["specimen_id"]: r.get("hypocode", "").strip() for r in all_sess}
-    cursor.execute("SELECT id, hypocode FROM specimen")
-    db_hypo = {str(i): _text(h).strip() for i, h in cursor.fetchall()}
     mismatched = {
         spec: (file_hypo[spec], db_hypo[spec])
         for spec in file_hypo
@@ -253,7 +267,11 @@ def compare_teeth(
         "id_changes": id_changes,
         "updated_specimens": updated_lines,
         "reassigned_specimens": reassigned_lines,
-        "new_specimens": _by_number(file_specimens - db_specimens),
-        "removed_specimens": _by_number(db_specimens - file_specimens),
+        "new_specimens": [
+            specimen_name(spec) for spec in _by_number(file_specimens - db_specimens)
+        ],
+        "removed_specimens": [
+            specimen_name(spec) for spec in _by_number(db_specimens - file_specimens)
+        ],
         "swapped": swapped,
     }

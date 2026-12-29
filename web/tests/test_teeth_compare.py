@@ -94,6 +94,48 @@ class CompareTeethTest(TeethDatabaseTestCase):
             "variable 226 (observer 9): 2.2 -> 9.9", result["updated_specimens"][0]
         )
 
+    def variable(self, id: int, label: str) -> None:
+        with connection.cursor() as c:
+            c.execute(
+                "INSERT INTO variable (id, label, variable_name, laterality_id,"
+                " datatype_id) VALUES (%s, %s, 'A name', 1, 1)",
+                [id, label],
+            )
+
+    def test_lists_name_the_specimens_and_variables(self) -> None:
+        self.variable(226, "LM1AL")
+        self.hypocode(100, "CGU 100")
+        self.hypocode(101, "CGU 101")
+        self.hypocode(102, "CGU 102")
+        self.db_session(1, 100, {226: "2.2"})  # updated
+        self.db_session(2, 101, {226: "5"})  # moved to another observer
+        self.db_session(3, 102, {226: "3"})  # not in the file
+        result = self.compare(
+            [
+                "1,9,2,100,1,5,,teeth,",
+                "2,8,2,101,1,5,,teeth,",
+                "3,9,2,103,1,5,,teeth,NEW 103",  # new, named by the file
+            ],
+            ["1,1,226,9.9", "2,2,226,5", "3,3,226,7"],
+        )
+        self.assertEqual(
+            result["updated_specimens"],
+            ["100 (CGU 100): variable 226 (LM1AL) (observer 9): 2.2 -> 9.9"],
+        )
+        self.assertEqual(
+            result["reassigned_specimens"], ["101 (CGU 101): 1 measurement(s)"]
+        )
+        self.assertEqual(result["new_specimens"], ["103 (NEW 103)"])
+        self.assertEqual(result["removed_specimens"], ["102 (CGU 102)"])
+
+    def test_a_specimen_or_variable_without_a_name_is_just_its_id(self) -> None:
+        self.db_session(1, 100, {226: "2.2"})
+        result = self.compare(["1,9,2,100,1,5,,teeth,"], ["1,1,226,9.9"])
+        self.assertEqual(
+            result["updated_specimens"],
+            ["100: variable 226 (observer 9): 2.2 -> 9.9"],
+        )
+
     def test_specimens_are_unchanged_changed_new_or_removed(self) -> None:
         self.db_session(1, 100, {225: "1"})  # unchanged
         self.db_session(2, 101, {225: "2"})  # changed
