@@ -12,6 +12,7 @@ from django.urls import reverse
 from web.tests.test_teeth_replace import TeethDatabaseTestCase, _files
 from web.views import (  # type: ignore[attr-defined]
     _SKULL,
+    _get_backups,
     _preview_reload_counts,
     _replace_scalar_data,
     _unexplained_estimates,
@@ -158,3 +159,9 @@ class ResultPageComparisonTest(TeethDatabaseTestCase):
         self.assertIn("Compared with the skull data", html)
         self.assertIn("Measurement values added: 7", html)
         self.assertIn("Measurement values removed: 2", html)
+
+
+class BackupListOrderTest(TeethDatabaseTestCase):
+    def test_restore_page_tables_are_alphabetical(self) -> None:
+        tables = list(_get_backups())
+        self.assertEqual(tables, sorted(tables))

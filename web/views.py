@@ -344,7 +344,7 @@ def _get_backups() -> dict[str, list[tuple[str, str]]]:
     with connection.cursor() as cursor:
         cursor.execute("SHOW TABLES")
         all_tables = [row[0] for row in cursor.fetchall()]
-    backups: dict[str, list[tuple[str, str]]] = {t: [] for t in BACKUP_TABLES}
+    backups: dict[str, list[tuple[str, str]]] = {t: [] for t in sorted(BACKUP_TABLES)}
     for name in all_tables:
         m = pattern.match(name)
         if m and m.group(1) in BACKUP_TABLES:
