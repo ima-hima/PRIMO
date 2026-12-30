@@ -19,6 +19,7 @@ Localities updated: {{ job.counts.localities_updated }}{% endif %}{% if job.coun
 Countries updated: {{ job.counts.countries_updated }}{% endif %}{% if job.label %}{{ job.label }} inserted: {{ job.counts.inserted }}
 {{ job.label }} updated: {{ job.counts.updated }}{% endif %}</pre>
     {% endif %}
+    {% include "admin/_comparison.html" %}
     {% if job.changed_rows %}
     <details>
         <summary>Show the {{ job.changed_rows|length }} changed row(s), with old and new values</summary>
@@ -52,56 +53,10 @@ Countries updated: {{ job.counts.countries_updated }}{% endif %}{% if job.label 
     {% include "admin/_id_list.html" with ids=job.dropped_specimens %}
     {% endif %}
     {% endif %}
-    {% if job.comparison %}
-    {% with c=job.comparison %}
-    <h3>What changes</h3>
-    <pre>Specimens with ID or hypocode changes: {{ c.specimens.id_changes }}
-Specimens with measurement updates: {{ c.specimens.updated }}
-Specimens with measurements moved to another observer, group or original/cast: {{ c.specimens.reassigned }}
-Specimens getting {{ job.data_noun|default:"tooth" }} data for the first time: {{ c.specimens.new }}
-Specimens whose {{ job.data_noun|default:"tooth" }} data will be deleted: {{ c.specimens.removed }}
-Specimens unchanged: {{ c.specimens.unchanged }}</pre>
-    {% if c.swapped %}
-    <p class="errornote">{{ c.swapped|length }} pair(s) of specimens look as if their ids were swapped.</p>
-    {% endif %}
-    {% if c.id_changes %}
-    <details>
-        <summary>Show the specimens with ID or hypocode changes</summary>
-        {% include "admin/_id_list.html" with ids=c.id_changes %}
-    </details>
-    {% endif %}
-    {% if c.updated_specimens %}
-    <details>
-        <summary>Show the specimens with measurement updates</summary>
-        {% include "admin/_id_list.html" with ids=c.updated_specimens %}
-    </details>
-    {% endif %}
-    {% if c.reassigned_specimens %}
-    <details>
-        <summary>Show the specimens with measurements moved to another observer, group or original/cast</summary>
-        {% include "admin/_id_list.html" with ids=c.reassigned_specimens %}
-    </details>
-    {% endif %}
-    {% if c.new_specimens %}
-    <details>
-        <summary>Show the specimens getting {{ job.data_noun|default:"tooth" }} data for the first time</summary>
-        {% include "admin/_id_list.html" with ids=c.new_specimens %}
-    </details>
-    {% endif %}
-    {% if c.removed_specimens %}
-    <details>
-        <summary>Show the specimens whose {{ job.data_noun|default:"tooth" }} data will be deleted</summary>
-        {% include "admin/_id_list.html" with ids=c.removed_specimens %}
-    </details>
-    {% endif %}
-    <pre>Measurements unchanged: {{ c.measurements.unchanged }}
-Measurements moved to another observer, group or original/cast: {{ c.measurements.reassigned }}
-Measurements updated: {{ c.measurements.updated }}
-Measurements inserted: {{ c.measurements.inserted }}
-Measurements deleted: {{ c.measurements.deleted }}
-Sessions with a different protocol: {{ c.sessions.protocol_changed }}
-Sessions with different comments: {{ c.sessions.comments_changed }}</pre>
-    {% endwith %}
+    {% include "admin/_comparison.html" %}
+    {% if p.sessions_insert is not None %}
+    <h3>What will be rewritten</h3>
+    <p>All {{ job.data_noun|default:"tooth" }} data is deleted and the file is inserted, so unchanged values count in both.</p>
     {% endif %}
     <pre>{% if p.sessions_insert is not None %}Specimens' {{ job.data_noun|default:"tooth" }} data to delete: {{ p.reload_specimens_delete }}
 Specimens' {{ job.data_noun|default:"tooth" }} data to insert: {{ p.reload_specimens_insert }}

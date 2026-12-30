@@ -4,8 +4,10 @@ import sys
 import tempfile
 from pathlib import Path
 
+from django.contrib.auth.models import User
 from django.db import connection
 from django.test import SimpleTestCase
+from django.urls import reverse
 
 from web.tests.test_teeth_replace import TeethDatabaseTestCase, _files
 from web.views import (  # type: ignore[attr-defined]
@@ -13,6 +15,7 @@ from web.views import (  # type: ignore[attr-defined]
     _preview_reload_counts,
     _replace_scalar_data,
     _unexplained_estimates,
+    _write_job,
 )
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
@@ -126,3 +129,32 @@ class EstimateWarningTest(TeethDatabaseTestCase):
                 "'RAML est 26.4'."
             ],
         )
+
+
+class ResultPageComparisonTest(TeethDatabaseTestCase):
+    def test_the_result_page_keeps_the_comparison(self) -> None:
+        self.client.force_login(
+            User.objects.create_user("cmp_staff", password="pw", is_staff=True)
+        )
+        _write_job(
+            "comparisonjob",
+            {
+                "done": True,
+                "success": True,
+                "errors": [],
+                "confirmed": True,
+                "kind": "skull",
+                "data_noun": "skull",
+                "counts": {"sessions_inserted": 1},
+                "comparison": {
+                    "specimens": {"new": 3},
+                    "measurements": {"inserted": 7, "deleted": 2},
+                    "sessions": {},
+                },
+            },
+        )
+        url = reverse("upload_status", kwargs={"job_id": "comparisonjob"})
+        html = self.client.get(url).content.decode()
+        self.assertIn("Compared with the skull data", html)
+        self.assertIn("Measurement values added: 7", html)
+        self.assertIn("Measurement values removed: 2", html)
