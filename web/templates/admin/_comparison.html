@@ -1,7 +1,6 @@
     {% if job.comparison %}
     {% with c=job.comparison %}
-    <h3>What changes</h3>
-    <h3>Compared with the {{ job.data_noun|default:"tooth" }} data there now</h3>
+    <h3>Compared with the {{ job.data_noun|default:"tooth" }} data {% if job.confirmed %}that was there before{% else %}there now{% endif %}</h3>
     <pre>Specimens with ID or hypocode changes: {{ c.specimens.id_changes }}
 Specimens with measurement updates: {{ c.specimens.updated }}
 Specimens with measurements moved to another observer, group or original/cast: {{ c.specimens.reassigned }}
@@ -41,7 +40,11 @@ Specimens unchanged: {{ c.specimens.unchanged }}</pre>
         {% include "admin/_id_list.html" with ids=c.removed_specimens %}
     </details>
     {% endif %}
-    <pre>Measurements unchanged: {{ c.measurements.unchanged }}
+    <pre>{% if job.confirmed %}Measurements before: {{ job.counts.scalars_deleted }}
+Measurements now: {{ job.counts.scalars_inserted }}
+{% elif job.preview.scalars_insert is not None %}Measurements now: {{ job.preview.scalars_delete }}
+Measurements after this upload: {{ job.preview.scalars_insert }}
+{% endif %}Measurements unchanged: {{ c.measurements.unchanged }}
 Measurements moved to another observer, group or original/cast: {{ c.measurements.reassigned }}
 Measurements updated: {{ c.measurements.updated }}
 Measurement values added: {{ c.measurements.inserted }}

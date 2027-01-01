@@ -146,7 +146,11 @@ class ResultPageComparisonTest(TeethDatabaseTestCase):
                 "confirmed": True,
                 "kind": "skull",
                 "data_noun": "skull",
-                "counts": {"sessions_inserted": 1},
+                "counts": {
+                    "sessions_inserted": 1,
+                    "scalars_deleted": 40,
+                    "scalars_inserted": 45,
+                },
                 "comparison": {
                     "specimens": {"new": 3},
                     "measurements": {"inserted": 7, "deleted": 2},
@@ -159,6 +163,11 @@ class ResultPageComparisonTest(TeethDatabaseTestCase):
         self.assertIn("Compared with the skull data", html)
         self.assertIn("Measurement values added: 7", html)
         self.assertIn("Measurement values removed: 2", html)
+        self.assertIn("data that was there before", html)
+        self.assertIn("Measurements before: 40", html)
+        self.assertIn("Measurements now: 45", html)
+        self.assertNotIn("Measurements deleted:", html.split("Measurement values")[0])
+        self.assertNotIn("<pre></pre>", html)
 
 
 class BackupListOrderTest(TeethDatabaseTestCase):

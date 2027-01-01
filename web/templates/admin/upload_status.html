@@ -10,14 +10,13 @@
     {% elif job.confirmed %}
     <p class="success">Changes applied successfully.</p>
     {% if job.counts %}
-    <pre>{% if job.counts.sessions_inserted is not None %}Specimens' {{ job.data_noun|default:"tooth" }} data deleted: {{ job.counts.reload_specimens_deleted }}
-Specimens' {{ job.data_noun|default:"tooth" }} data inserted: {{ job.counts.reload_specimens_inserted }}
-Measurements deleted: {{ job.counts.scalars_deleted }}
-Measurements inserted: {{ job.counts.scalars_inserted }}{% endif %}{% if job.counts.specimens_inserted is not None %}Specimens inserted: {{ job.counts.specimens_inserted }}
+    {% if job.counts.sessions_inserted is None %}
+    <pre>{% if job.counts.specimens_inserted is not None %}Specimens inserted: {{ job.counts.specimens_inserted }}
 Specimens updated: {{ job.counts.specimens_updated }}{% endif %}{% if job.counts.localities_inserted is not None %}Localities inserted: {{ job.counts.localities_inserted }}
 Localities updated: {{ job.counts.localities_updated }}{% endif %}{% if job.counts.countries_inserted is not None %}Countries inserted: {{ job.counts.countries_inserted }}
 Countries updated: {{ job.counts.countries_updated }}{% endif %}{% if job.label %}{{ job.label }} inserted: {{ job.counts.inserted }}
 {{ job.label }} updated: {{ job.counts.updated }}{% endif %}</pre>
+    {% endif %}
     {% endif %}
     {% include "admin/_comparison.html" %}
     {% if job.changed_rows %}
@@ -54,18 +53,13 @@ Countries updated: {{ job.counts.countries_updated }}{% endif %}{% if job.label 
     {% endif %}
     {% endif %}
     {% include "admin/_comparison.html" %}
-    {% if p.sessions_insert is not None %}
-    <h3>What will be rewritten</h3>
-    <p>All {{ job.data_noun|default:"tooth" }} data is deleted and the file is inserted, so unchanged values count in both.</p>
-    {% endif %}
-    <pre>{% if p.sessions_insert is not None %}Specimens' {{ job.data_noun|default:"tooth" }} data to delete: {{ p.reload_specimens_delete }}
-Specimens' {{ job.data_noun|default:"tooth" }} data to insert: {{ p.reload_specimens_insert }}
-Measurements to delete: {{ p.scalars_delete }}
-Measurements to insert: {{ p.scalars_insert }}{% endif %}{% if p.specimens_insert is not None %}Specimens to insert: {{ p.specimens_insert }}
+    {% if p.sessions_insert is None %}
+    <pre>{% if p.specimens_insert is not None %}Specimens to insert: {{ p.specimens_insert }}
 Specimens to update: {{ p.specimens_update }}{% endif %}{% if p.localities_insert is not None %}Localities to insert: {{ p.localities_insert }}
 Localities to update: {{ p.localities_update }}{% endif %}{% if p.countries_insert is not None %}Countries to insert: {{ p.countries_insert }}
 Countries to update: {{ p.countries_update }}{% endif %}{% if job.label %}{{ job.label }} to insert: {{ p.insert }}
 {{ job.label }} to update: {{ p.update }}{% endif %}</pre>
+    {% endif %}
     {% if backup_msg %}
     <p style="font-size:1.1em;" class="success">Backup successful at {{ backup_msg }}.</p>
     {% else %}
